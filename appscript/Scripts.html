@@ -1,0 +1,1670 @@
+<script>
+    let GLOBAL_MOVEMENTS = [];
+    let GLOBAL_PRODUCTS = []; // Cache para búsqueda rápida
+    let UBICACIONES_CACHE = []; // Cache para validación de ubicación
+    let PLACAS_CACHE = []; // Cache para validación de placa
+    let CURRENT_USER = null; // Guardar datos del usuario actual
+
+    // Cache de Responsables
+    let GLOBAL_RESPONSABLES = [];
+    let mapUbicacionResponsableId = {};
+
+    const MOVEMENTS_PAGE_SIZE = 100;
+    let movementsVisible = MOVEMENTS_PAGE_SIZE;
+    let filteredMovementsCache = [];
+
+    const PRODUCTS_PAGE_SIZE = 50;
+    let productsVisible = PRODUCTS_PAGE_SIZE;
+    let filteredProductsCache = []; // Para manejar la paginación sobre resultados filtrados
+
+    // Listener de Filtros (con verificación de existencia)
+    const searchInput = document.getElementById('searchInput');
+    const filterEstado = document.getElementById('filterEstado');
+    const dateStart = document.getElementById('dateStart');
+    const dateEnd = document.getElementById('dateEnd');
+
+    if (searchInput) searchInput.addEventListener('keyup', applyFilters);
+    const filterUsuario = document.getElementById('filterUsuario');
+    if (filterUsuario) filterUsuario.addEventListener('change', applyFilters);
+    if (filterEstado) filterEstado.addEventListener('change', applyFilters);
+    if (dateStart) dateStart.addEventListener('change', applyFilters);
+    if (dateEnd) dateEnd.addEventListener('change', applyFilters);
+
+    function clearFilters() {
+        document.getElementById('searchInput').value = '';
+        document.getElementById('filterUsuario').value = '';
+        document.getElementById('filterEstado').value = ''; // Limpiar estado
+        document.getElementById('dateStart').value = '';
+        document.getElementById('dateEnd').value = '';
+
+        // Limpiar selección de fila
+        document.querySelectorAll('#productsTable tr').forEach(r => r.classList.remove('selected-row'));
+
+        applyFilters();
+    }
+
+    function filterByProduct(placa, rowElement) {
+        // Limpiar selección previa
+        document.querySelectorAll('#productsTable tr').forEach(r => r.classList.remove('selected-row'));
+
+        // Marcar nueva selección
+        if (rowElement) rowElement.classList.add('selected-row');
+
+        // Poner placa en buscador y filtrar
+        document.getElementById('searchInput').value = placa;
+        // Limpiar fechas para no restringir demasiado
+        document.getElementById('dateStart').value = '';
+        document.getElementById('dateEnd').value = '';
+
+        applyFilters();
+
+        // Scroll suave hacia la tabla de movimientos
+        document.getElementById('movementsTable').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function applyFilters() {
+        const searchText = document.getElementById('searchInput').value.toLowerCase();
+        const estadoFilter = document.getElementById('filterEstado').value;
+        const dateStartVal = document.getElementById('dateStart').value;
+        const dateEndVal = document.getElementById('dateEnd').value;
+
+        let dateStart = dateStartVal ? new Date(dateStartVal) : null;
+        let dateEnd = dateEndVal ? new Date(dateEndVal) : null;
+
+        // Ajustar fin de día para dateEnd
+        if (dateEnd) dateEnd.setHours(23, 59, 59, 999);
+
+        // 1. Filtrar Productos (Tabla de arriba)
+        const filteredProducts = GLOBAL_PRODUCTS.filter(p => {
+            // Filtro de Estado (Si hay uno seleccionado)
+            if (estadoFilter) {
+                const pEstado = String(p.estado || '').toLowerCase().trim();
+                const filterEstadoLower = String(estadoFilter).toLowerCase().trim();
+                if (pEstado !== filterEstadoLower) return false;
+            }
+
+            // Filtro de Texto también aplica a la tabla productos
+            const matchText = (
+                String(p.placa || '').toLowerCase().includes(searchText) ||
+                String(p.tipo || '').toLowerCase().includes(searchText) ||
+                String(p.modelo || '').toLowerCase().includes(searchText) ||
+                String(p.marca || '').toLowerCase().includes(searchText)
+            );
+
+            // Si hay texto escrito, debe coincidir. Si no, pasa.
+            if (searchText && !matchText) return false;
+
+            return true;
+        });
+
+        // Renderizar tabla de productos filtrada
+        renderProductsTable(filteredProducts);
+
+
+        // 2. Filtrar Movimientos (Tabla de abajo)
+        const usuarioFilter = document.getElementById('filterUsuario').value;
+
+        const filtered = GLOBAL_MOVEMENTS.filter(m => {
+            // Filtro Búsqueda Global
+            const matchGlobal = (
+                String(m.placa || '').toLowerCase().includes(searchText) ||
+                String(m.usuario || '').toLowerCase().includes(searchText) ||
+                String(m.tipoMovimiento || '').toLowerCase().includes(searchText) ||
+                String(m.ubicacionDestino || '').toLowerCase().includes(searchText) ||
+                String(m.modelo || '').toLowerCase().includes(searchText)
+            );
+
+            if (searchText && !matchGlobal) return false;
+
+            // Filtro Específico Usuario
+            if (usuarioFilter && m.usuario !== usuarioFilter) return false;
+
+            // Filtro Fecha
+            if (m.fecha) {
+                const mDate = new Date(m.fecha);
+                if (dateStart && mDate < dateStart) return false;
+                if (dateEnd && mDate > dateEnd) return false;
+            }
+
+            return true;
+        });
+
+        // ✅ REINICIAR PAGINACIÓN AL FILTRAR
+        movementsVisible = MOVEMENTS_PAGE_SIZE;
+        filteredMovementsCache = filtered;
+        renderMovements(filtered);
+
+        // ✅ REINICIAR PAGINACIÓN DE PRODUCTOS AL FILTRAR
+        productsVisible = PRODUCTS_PAGE_SIZE;
+        filteredProductsCache = filteredProducts;
+        renderProductsTable(filteredProducts);
+    }
+
+    // Función extraída para renderizar productos (reutilizable)
+    function renderProductsTable(products) {
+        const tbody = document.getElementById('productsTable');
+        const btnContenedor = document.getElementById('btnCargarMasProductosContenedor');
+
+        if (products.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align: center;">No coinciden productos</td></tr>';
+            if (btnContenedor) btnContenedor.style.display = 'none';
+            return;
+        }
+
+        tbody.innerHTML = '';
+
+        // ✅ LÓGICA DE PAGINACIÓN: Mostrar solo el segmento visible
+        const segment = products.slice(0, productsVisible);
+
+        segment.forEach(function (product) {
+            let fechaStr = 'N/A';
+            if (product.fechaAlta) {
+                const d = new Date(product.fechaAlta);
+                if (!isNaN(d.getTime())) {
+                    fechaStr = d.toLocaleString();
+                }
+            }
+            const estadoBadge = product.estado ? product.estado.toLowerCase().replace(' ', '-') : 'default';
+
+            // Buscar operadores en el cache global para el tooltip
+            const sim1Obj = GLOBAL_SIMS.find(s => s.numero.toString() === (product.sim1 || '').toString());
+            const sim2Obj = GLOBAL_SIMS.find(s => s.numero.toString() === (product.sim2 || '').toString());
+            const op1 = sim1Obj ? `Operador: ${sim1Obj.operador}` : 'Sin info de operador';
+            const op2 = sim2Obj ? `Operador: ${sim2Obj.operador}` : 'Sin info de operador';
+
+            const invoiceLink = product.archivoFacturaUrl ?
+                `<a href="${product.archivoFacturaUrl}" target="_blank" title="Ver Factura" style="text-decoration:none; font-size:16px;">📄</a>` : '-';
+
+            tbody.innerHTML += `
+        <tr class="clickable" onclick="filterByProduct('${product.placa}', this)" title="Click para ver historial de ${product.placa}">
+          <td><strong>${product.placa || 'N/A'}</strong></td>
+          <td>${product.tipo || 'N/A'}</td>
+          <td>${product.marca || 'N/A'}</td>
+          <td>${product.modelo || 'N/A'}</td>
+          <td>${product.serial || 'N/A'}</td>
+          <td><span class="badge badge-${estadoBadge}">${product.estado || 'S/E'}</span></td>
+          <td>${product.ubicacion || 'N/A'}</td>
+          <td><span class="badge" title="${op1}" style="background-color: #EBDEF0; color: #7D3C98; border: 1px solid #D2B4DE;">${product.sim1 || '-'}</span></td>
+          <td><span class="badge" title="${op2}" style="background-color: #EBF5FB; color: #2471A3; border: 1px solid #AED6F1;">${product.sim2 || '-'}</span></td>
+          <td>${fechaStr}</td>
+          <td style="text-align:center;">${invoiceLink}</td>
+        </tr>
+      `;
+        });
+    }
+
+    function renderMovements(list) {
+        const tbody = document.getElementById('movementsTable');
+        const counterBadge = document.getElementById('movementsCountBadge');
+        const filterStatus = document.getElementById('filterStatus');
+
+        if (!tbody) return;
+
+        // Actualizar contadores
+        counterBadge.textContent = list.length;
+
+        if (list.length < GLOBAL_MOVEMENTS.length) {
+            filterStatus.textContent = `(Filtrados de ${GLOBAL_MOVEMENTS.length})`;
+        } else {
+            filterStatus.textContent = '(Total)';
+        }
+
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No se encontraron movimientos.</td></tr>';
+            document.getElementById('btnCargarMasContenedor').style.display = 'none';
+            return;
+        }
+
+        tbody.innerHTML = '';
+
+        // ✅ LÓGICA DE PAGINACIÓN: Mostrar solo el segmento visible
+        const segment = list.slice(0, movementsVisible);
+
+        segment.forEach(m => {
+            let fechaStr = '-';
+            if (m.fecha) {
+                const f = new Date(m.fecha);
+                if (!isNaN(f)) fechaStr = f.toLocaleString();
+            }
+
+            tbody.innerHTML += `
+              <tr>
+                <td><span class="badge badge-placa">${m.placa || '-'}</span></td>
+                <td>${m.modelo || '-'}</td>
+                <td>${m.tipoMovimiento || '-'}</td>
+                <td>${m.ubicacionDestino || '-'}</td>
+                <td>${m.usuario || '-'}</td>
+                <td style="text-align:center;">
+                    ${m.archivoSoporteUrl ? `<a href="${m.archivoSoporteUrl}" target="_blank" title="Ver Soporte">📎 Ver</a>` : '-'}
+                </td>
+                <td>${fechaStr}</td>
+                <td style="font-size:12px;">${m.observaciones || '-'}</td>
+              </tr>
+            `;
+        });
+
+        // ✅ MOSTRAR/OCULTAR BOTÓN DE CARGAR MÁS
+        const btnContenedor = document.getElementById('btnCargarMasContenedor');
+        if (list.length > movementsVisible) {
+            btnContenedor.style.display = 'block';
+        } else {
+            btnContenedor.style.display = 'none';
+        }
+    }
+
+    // LISTENER PARA BOTÓN CARGAR MÁS
+    document.getElementById('btnCargarMas')?.addEventListener('click', () => {
+        movementsVisible += MOVEMENTS_PAGE_SIZE;
+        renderMovements(filteredMovementsCache);
+    });
+
+    function showTab(tabName, el) {
+        const tabs = document.querySelectorAll('.tab');
+        const contents = document.querySelectorAll('.tab-content');
+
+        tabs.forEach(tab => tab.classList.remove('active'));
+        contents.forEach(content => content.classList.remove('active'));
+
+        el.classList.add('active');
+        document.getElementById(tabName).classList.add('active');
+
+        if (tabName === 'movimientos') {
+            cargarPlacas();
+            cargarSimsContextuales();
+        } else if (tabName === 'simcards') {
+            loadSimData();
+        }
+    }
+
+
+
+    // Agregar producto
+    document.getElementById('productForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+
+        const ubicacion = document.getElementById('ubicacion').value;
+
+        // ✅ VALIDACIÓN DE UBICACIÓN MAESTRA
+        if (!UBICACIONES_CACHE.includes(ubicacion)) {
+            document.getElementById('productMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación "${ubicacion}" no es válida. Por favor elija una de la lista sugerida.</div>`;
+            return;
+        }
+
+        const product = {
+            tipo: document.getElementById('tipoDispositivo').value,
+            modelo: document.getElementById('modelo').value,
+            placa: document.getElementById('placa').value,
+            serial: document.getElementById('serial').value,
+            // estado se asigna automáticamente en el backend como 'disponible'
+            ubicacion: ubicacion,
+            usuario: document.getElementById('usuarioProducto').value
+        };
+
+        const fileInput = document.getElementById('archivoFactura');
+        const file = fileInput ? fileInput.files[0] : null;
+
+        document.getElementById('productLoading').classList.add('active');
+        document.getElementById('productMessage').innerHTML = '';
+
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function (event) {
+                const base64Data = event.target.result;
+                google.script.run
+                    .withSuccessHandler(function (uploadResult) {
+                        if (uploadResult.success) {
+                            product.archivoFacturaUrl = uploadResult.url;
+                            registrarProductoFinal(product);
+                        } else {
+                            document.getElementById('productLoading').classList.remove('active');
+                            document.getElementById('productMessage').innerHTML = `<div class="alert alert-error">❌ Error al subir factura: ${uploadResult.message}</div>`;
+                        }
+                    })
+                    .withFailureHandler(function (err) {
+                        document.getElementById('productLoading').classList.remove('active');
+                        document.getElementById('productMessage').innerHTML = `<div class="alert alert-error">❌ Error en Drive: ${err}</div>`;
+                    })
+                    .uploadFileToDrive(base64Data, file.name);
+            };
+            reader.readAsDataURL(file);
+        } else {
+            registrarProductoFinal(product);
+        }
+    });
+
+    function registrarProductoFinal(product) {
+        google.script.run
+            .withSuccessHandler(function (result) {
+                document.getElementById('productLoading').classList.remove('active');
+                if (result.success) {
+                    document.getElementById('productMessage').innerHTML = `<div class="alert alert-success">✅ ${result.message} - Placa: ${result.placa}</div>`;
+                    document.getElementById('productForm').reset();
+                    if (CURRENT_USER && document.getElementById('usuarioProducto')) {
+                        document.getElementById('usuarioProducto').value = CURRENT_USER.nombre;
+                    }
+                    loadAllData();
+                } else {
+                    document.getElementById('productMessage').innerHTML = `<div class="alert alert-error">❌ ${result.message}</div>`;
+                }
+            })
+            .withFailureHandler(function (error) {
+                document.getElementById('productLoading').classList.remove('active');
+                document.getElementById('productMessage').innerHTML = `<div class="alert alert-error">❌ Error: ${error}</div>`;
+            })
+            .addProduct(product);
+    }
+
+    // Registrar movimiento
+    document.getElementById('movementForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+
+        const tipoMov = document.getElementById('tipoMovimiento').value;
+        const esRetiroSim = (tipoMov === 'retiro_sim');
+        const esRetiroTotal = (tipoMov === 'retiro_total_sim');
+
+        const movement = {
+            tipoMovimiento: tipoMov,
+            placa: document.getElementById('movPlaca').value,
+            serial: document.getElementById('movSerial').value,
+            usuario: document.getElementById('usuario').value,
+            ubicacionOrigen: document.getElementById('ubicacionOrigen').value,
+            ubicacionDestino: document.getElementById('ubicacionDestino').value,
+            observaciones: document.getElementById('observaciones').value || '',
+
+            // SIMCARD (Vínculo dinámico)
+            idSim: document.getElementById('idSim')?.value || '',
+            iccidSim: document.getElementById('iccidSim')?.value || '',
+            numeroSim: document.getElementById('numeroSim')?.value || '',
+            operador: document.getElementById('operador')?.value || '',
+
+            // Campos de retiro de SIM individual
+            nuevoEstadoSim: document.getElementById('nuevoEstadoSim')?.value || 'Bodega',
+            ubicacionSim: document.getElementById('ubicacionDestino')?.value || '',
+
+            // Campos de retiro total (por SIM)
+            sim1UbicacionDestino: document.getElementById('sim1UbicacionDestino')?.value || '',
+            sim1NuevoEstado: document.getElementById('sim1NuevoEstado')?.value || 'Bodega',
+            sim2UbicacionDestino: document.getElementById('sim2UbicacionDestino')?.value || '',
+            sim2NuevoEstado: document.getElementById('sim2NuevoEstado')?.value || 'Bodega',
+
+            // Campo de cambio de SIM: cuál SIM del equipo se reemplaza
+            simAReemplazar: document.getElementById('simACambiar')?.value || ''
+        };
+
+        // --- 🔒 VALIDACIÓN DE PLACA MAESTRA ---
+        if (tipoMov !== 'traslado_sim_solo' && !PLACAS_CACHE.includes(movement.placa)) {
+            document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: La placa de inventario "${movement.placa}" no es válida. Por favor elija una de la lista de sugerencias.</div>`;
+            return;
+        }
+
+        // ✅ VALIDACIÓN DE UBICACIÓN DESTINO MAESTRA
+        // Para retiros de SIM la ubicación la elige el usuario libremente (puede ser diferente al equipo)
+        if (!esRetiroSim && !esRetiroTotal && tipoMov !== 'asignacion_sim') {
+            if (!UBICACIONES_CACHE.includes(movement.ubicacionDestino)) {
+                document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación de destino "${movement.ubicacionDestino}" no es válida. Elija una de la lista.</div>`;
+                return;
+            }
+        }
+
+        // ✅ VALIDACIÓN DE UBICACIÓN DE SIM (retiro_sim)
+        if (esRetiroSim) {
+            const ubSim = document.getElementById('ubicacionDestino')?.value || '';
+            if (!UBICACIONES_CACHE.includes(ubSim)) {
+                document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación de la SIM "${ubSim}" no es válida. Elija una de la lista.</div>`;
+                return;
+            }
+        }
+
+        // ✅ VALIDACIÓN DE UBICACIONES PARA RETIRO TOTAL
+        if (esRetiroTotal) {
+            const placa = movement.placa;
+            const producto = productosCache.find(p => p.placa === placa);
+            if (producto) {
+                if (producto.sim1 && !UBICACIONES_CACHE.includes(movement.sim1UbicacionDestino)) {
+                    document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación de destino para SIM 1 no es válida.</div>`;
+                    return;
+                }
+                if (producto.sim2 && !UBICACIONES_CACHE.includes(movement.sim2UbicacionDestino)) {
+                    document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación de destino para SIM 2 no es válida.</div>`;
+                    return;
+                }
+            }
+        }
+
+        // ✅ VALIDACIÓN DE CAPACIDAD 2 SIM (FRONTEND)
+        if (tipoMov === 'asignacion_sim') {
+            const placa = movement.placa;
+            const producto = productosCache.find(p => p.placa === placa);
+            if (producto && [producto.sim1, producto.sim2].filter(n => n && n !== '').length >= 2) {
+                document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: El equipo ya tiene 2 SIMs asignadas. No se permiten más.</div>`;
+                return;
+            }
+        }
+
+        // Si es retiro total, no necesitamos validar numeroSim
+        if (esRetiroTotal) {
+            movement.numeroSim = 'TOTAL';
+        } else if (['asignacion_sim', 'cambio_sim', 'retiro_sim'].includes(tipoMov) && !movement.numeroSim) {
+            document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: Debe seleccionar una línea SIM.</div>`;
+            return;
+        }
+
+        // ✅ VALIDACIÓN: cambio_sim requiere indicar cuál SIM se reemplaza
+        if (tipoMov === 'cambio_sim' && !movement.simAReemplazar) {
+            document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: Debe seleccionar cuál SIM del equipo desea reemplazar.</div>`;
+            return;
+        }
+
+        document.getElementById('movementLoading').classList.add('active');
+        document.getElementById('movementMessage').innerHTML = '';
+
+        const fileInput = document.getElementById('archivoSoporte');
+        const file = fileInput.files[0];
+
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const base64Data = e.target.result;
+                // Primero subir el archivo
+                google.script.run
+                    .withSuccessHandler(function (uploadResult) {
+                        if (uploadResult.success) {
+                            movement.archivoSoporteUrl = uploadResult.url;
+                            // Luego registrar el movimiento
+                            registrarMovimientoFinal(movement);
+                        } else {
+                            registrarMovimientoFinal(movement); // Registrar igual sin soporte si falla? O reportar error?
+                            // Por ahora reportamos error
+                            // document.getElementById('movementLoading').classList.remove('active');
+                            // document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error al subir archivo: ${uploadResult.message}</div>`;
+                        }
+                    })
+                    .withFailureHandler(function (err) {
+                        console.error('Error Drive:', err);
+                        registrarMovimientoFinal(movement);
+                    })
+                    .uploadFileToDrive(base64Data, file.name);
+            };
+            reader.readAsDataURL(file);
+        } else {
+            registrarMovimientoFinal(movement);
+        }
+    });
+
+    function registrarMovimientoFinal(movement) {
+        google.script.run
+            .withSuccessHandler(function (result) {
+                document.getElementById('movementLoading').classList.remove('active');
+                if (result.success) {
+                    document.getElementById('movementMessage').innerHTML = `<div class="alert alert-success">✅ ${result.message}</div>`;
+                    document.getElementById('movementForm').reset();
+                    if (CURRENT_USER && document.getElementById('usuario')) {
+                        document.getElementById('usuario').value = CURRENT_USER.nombre;
+                    }
+                    if (document.getElementById('simFields')) {
+                        document.getElementById('simFields').style.display = 'none';
+                    }
+                    if (document.getElementById('tipoMovimiento')) {
+                        document.getElementById('tipoMovimiento').dispatchEvent(new Event('change'));
+                    }
+                    loadAllData();
+                } else {
+                    document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ ${result.message}</div>`;
+                }
+            })
+            .withFailureHandler(function (error) {
+                document.getElementById('movementLoading').classList.remove('active');
+                document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">❌ Error: ${error}</div>`;
+            })
+            .addMovement(movement);
+    }
+
+    // Cargar todos los datos
+    function loadAllData() {
+        loadDeviceTypes();
+        cargarResponsables(); // <- Cargar Responsables
+        // Cargar productos
+        google.script.run
+            .withSuccessHandler(function (products) {
+                // ✅ PRIMERO guardamos en variable global
+                GLOBAL_PRODUCTS = products || [];
+
+                // ✅ Inicializar estado de paginación para productos
+                productsVisible = PRODUCTS_PAGE_SIZE;
+                filteredProductsCache = GLOBAL_PRODUCTS;
+
+                const tbody = document.getElementById('productsTable');
+                if (GLOBAL_PRODUCTS.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center;">No hay productos registrados</td></tr>';
+                } else {
+                    // Render inicial
+                    renderProductsTable(GLOBAL_PRODUCTS);
+                }
+                document.getElementById('totalProducts').textContent = GLOBAL_PRODUCTS.length;
+                renderResumenInicio(GLOBAL_PRODUCTS);
+            })
+            .withFailureHandler(function (error) {
+                console.error('🔴 Error getProductosParaMovimientos', error);
+            })
+            .getProductosParaMovimientos();
+
+        // Cargar movimientos
+        google.script.run
+            .withSuccessHandler(function (movements) {
+                const list = Array.isArray(movements) ? movements : [];
+                // ✅ Los movimientos ya vienen revertidos del backend (más recientes primero)
+                GLOBAL_MOVEMENTS = list;
+
+                // ✅ Inicializar estado de paginación
+                movementsVisible = MOVEMENTS_PAGE_SIZE;
+                filteredMovementsCache = GLOBAL_MOVEMENTS;
+
+                // Render inicial
+                renderMovements(GLOBAL_MOVEMENTS);
+            })
+            .withFailureHandler(err => {
+                console.error('🔴 Error getMovements', err);
+                const tbody = document.getElementById('movementsTable');
+                if (tbody) {
+                    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:red;">Error al cargar: ${err}</td></tr>`;
+                }
+            })
+            .getMovements();
+        loadSimData();
+    }
+
+    // Cargar datos de SIMs
+    let GLOBAL_SIMS = [];
+    let simChartInstance = null;
+    let operatorChartInstance = null;
+
+    function loadSimData() {
+        google.script.run
+            .withSuccessHandler(function (sims) {
+                GLOBAL_SIMS = sims || [];
+                renderSimsTable(GLOBAL_SIMS);
+                updateSimChart(GLOBAL_SIMS);
+                updateOperatorChart(GLOBAL_SIMS);
+            })
+            .getSimCards();
+    }
+
+    function updateSimChart(sims) {
+        const counts = {
+            'Bodega': sims.filter(s => s.estado === 'Bodega').length,
+            'Activa': sims.filter(s => s.estado === 'Activa').length,
+            'Baja': sims.filter(s => s.estado === 'Baja').length
+        };
+
+        const ctx = document.getElementById('simChart')?.getContext('2d');
+        if (!ctx) return;
+
+        if (simChartInstance) {
+            simChartInstance.destroy();
+        }
+
+        simChartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['En Bodega', 'Activas', 'De Baja'],
+                datasets: [{
+                    data: [counts['Bodega'], counts['Activa'], counts['Baja']],
+                    backgroundColor: ['#269956', '#7A3A95', '#C44133'],
+                    hoverOffset: 10,
+                    borderWidth: 2,
+                    borderColor: '#ffffff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                cutout: '70%'
+            }
+        });
+
+        // Generar leyenda manual premium
+        const legend = document.getElementById('simChartLegend');
+        if (legend) {
+            legend.innerHTML = `
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <span style="width: 12px; height: 12px; background: #269956; border-radius: 50%;"></span>
+                        <span>Bodega: <strong>${counts['Bodega']}</strong></span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <span style="width: 12px; height: 12px; background: #7A3A95; border-radius: 50%;"></span>
+                        <span>Activas: <strong>${counts['Activa']}</strong></span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <span style="width: 12px; height: 12px; background: #C44133; border-radius: 50%;"></span>
+                        <span>Bajas: <strong>${counts['Baja']}</strong></span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 5px; grid-column: span 2; border-top: 1px solid #eee; padding-top: 5px; margin-top: 5px;">
+                        <span>Total Líneas: <strong>${sims.length}</strong></span>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    function updateOperatorChart(sims) {
+        // Identificar operadores únicos (labels)
+        const operators = [...new Set(sims.map(s => s.operador).filter(Boolean))].sort();
+
+        // Inicializar contadores por estado para cada operador
+        const dataBodega = operators.map(op => sims.filter(s => s.operador === op && s.estado === 'Bodega').length);
+        const dataActiva = operators.map(op => sims.filter(s => s.operador === op && s.estado === 'Activa').length);
+        const dataBaja = operators.map(op => sims.filter(s => s.operador === op && s.estado === 'Baja').length);
+
+        const ctx = document.getElementById('operatorChart')?.getContext('2d');
+        if (!ctx) return;
+
+        if (operatorChartInstance) {
+            operatorChartInstance.destroy();
+        }
+
+        operatorChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: operators,
+                datasets: [
+                    {
+                        label: 'Bodega (Disponible)',
+                        data: dataBodega,
+                        backgroundColor: '#269956', // Verde
+                        borderRadius: { topLeft: 4, bottomLeft: 4 }
+                    },
+                    {
+                        label: 'Activa',
+                        data: dataActiva,
+                        backgroundColor: '#7A3A95' // Púrpura
+                    },
+                    {
+                        label: 'Baja',
+                        data: dataBaja,
+                        backgroundColor: '#C44133', // Rojo
+                        borderRadius: { topRight: 4, bottomRight: 4 }
+                    }
+                ]
+            },
+            options: {
+                indexAxis: 'y', // Barra horizontal
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: { boxWidth: 12, usePointStyle: true, font: { size: 11 } }
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                scales: {
+                    x: {
+                        stacked: true,
+                        beginAtZero: true,
+                        grid: { display: false },
+                        ticks: { stepSize: 1 }
+                    },
+                    y: {
+                        stacked: true,
+                        grid: { display: false },
+                        ticks: { font: { weight: 'bold' } }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderSimsTable(list) {
+        const tbody = document.getElementById('simsTable');
+        if (!tbody) return;
+
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">No hay SIM cards registradas.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = '';
+        list.forEach(s => {
+            const badgeClass = s.estado === 'Bodega' ? 'disponible' : (s.estado === 'Activa' ? 'asignado' : 'baja');
+            tbody.innerHTML += `
+                <tr>
+                    <td>${s.iccid}</td>
+                    <td><strong>${s.numero}</strong></td>
+                    <td>${s.operador}</td>
+                    <td><span class="badge badge-${badgeClass.replace(' ', '-')}">${s.estado}</span></td>
+                    <td>${s.ubicacion || '-'}</td>
+                    <td>${s.placaEquipo || '-'}</td>
+                </tr>
+            `;
+        });
+    }
+
+    function cargarSimsContextuales() {
+        const select = document.getElementById('selectSim');
+        const datalist = document.getElementById('datalistSims');
+        const label = document.getElementById('selectSimLabel');
+        const movTipo = document.getElementById('tipoMovimiento').value;
+        const placa = document.getElementById('movPlaca').value;
+
+        if (!select || !datalist) return;
+        datalist.innerHTML = '';
+        // Limpiar el valor del input si es necesario (opcional, dependiendo de la UX deseada)
+        // select.value = ''; 
+
+        const isRetiro = (movTipo === 'retiro_sim');
+        const isRetiroTotal = (movTipo === 'retiro_total_sim');
+        const isTrasladoSolo = (movTipo === 'traslado_sim_solo');
+        const isAsignacion = (movTipo === 'asignacion_sim' || movTipo === 'cambio_sim');
+
+        if (label) {
+            if (isRetiro) label.textContent = 'Seleccionar SIM a Retirar del Equipo *';
+            else if (isRetiroTotal) label.textContent = '📱 Se retirarán todas las líneas activas';
+            else if (isTrasladoSolo) label.textContent = 'Seleccionar SIM a Trasladar (en Bodega) *';
+            else if (isAsignacion) label.textContent = 'Seleccionar SIM en Bodega para Asignar *';
+            else label.textContent = 'Seleccionar SIM *';
+        }
+
+        if (isRetiroTotal) {
+            select.value = 'TOTAL';
+            select.disabled = true;
+            // Ocultar selector de SIM a cambiar
+            const simACambiarContainer = document.getElementById('simACambiarContainer');
+            if (simACambiarContainer) simACambiarContainer.style.display = 'none';
+            return;
+        }
+        select.disabled = false;
+
+        // Mostrar/ocultar selector de SIM a reemplazar (solo cambio_sim)
+        const simACambiarContainer = document.getElementById('simACambiarContainer');
+        const simACambiar = document.getElementById('simACambiar');
+        if (simACambiarContainer) {
+            simACambiarContainer.style.display = (movTipo === 'cambio_sim') ? 'block' : 'none';
+        }
+
+        // Poblar el selector de SIM a reemplazar con las SIMs activas del equipo (Radio Buttons)
+        if (movTipo === 'cambio_sim') {
+            const equipo = productosCache.find(p => p.placa === placa);
+            const container1 = document.getElementById('simCambio1Fields');
+            const container2 = document.getElementById('simCambio2Fields');
+            const label1 = document.getElementById('simCambio1Label');
+            const label2 = document.getElementById('simCambio2Label');
+            const radio1 = document.getElementById('radioCambioSim1');
+            const radio2 = document.getElementById('radioCambioSim2');
+
+            // Resetear selección previa
+            if (radio1) radio1.checked = false;
+            if (radio2) radio2.checked = false;
+            if (simACambiar) simACambiar.value = '';
+
+            if (equipo) {
+                const s1 = (equipo.sim1 || '').toString().trim();
+                const s2 = (equipo.sim2 || '').toString().trim();
+
+                if (container1) {
+                    container1.style.display = s1 ? 'block' : 'none';
+                    if (label1) label1.textContent = s1 || '-';
+                    if (radio1) radio1.value = s1;
+                }
+                if (container2) {
+                    container2.style.display = s2 ? 'block' : 'none';
+                    if (label2) label2.textContent = s2 || '-';
+                    if (radio2) radio2.value = s2;
+                }
+            }
+        }
+
+        let simsAMostrar = [];
+
+        if (isRetiro) {
+            // Solo mostrar las SIMs que tiene el equipo seleccionado
+            const equipo = productosCache.find(p => p.placa === placa);
+            if (equipo) {
+                // Limpiar y normalizar números para comparación robusta
+                const numerosAsignados = [equipo.sim1, equipo.sim2]
+                    .map(n => n ? n.toString().trim() : '')
+                    .filter(n => n !== '');
+
+                simsAMostrar = GLOBAL_SIMS.filter(s => {
+                    const numS = s.numero ? s.numero.toString().trim() : '';
+                    return numerosAsignados.includes(numS);
+                });
+            }
+        } else {
+            // Mostrar solo las SIMs en Bodega
+            simsAMostrar = GLOBAL_SIMS.filter(s => s.estado === 'Bodega');
+        }
+
+        if (simsAMostrar.length === 0) {
+            // No agregamos nada al datalist
+            return;
+        }
+
+        simsAMostrar.forEach(s => {
+            const opt = document.createElement('option');
+            // Usamos el número como valor principal para que sea lo que el usuario busque y vea
+            opt.value = s.numero;
+            // El textContent ayuda al usuario a identificar la SIM por ICCID y Operador en la lista sugerida
+            opt.textContent = `ICCID: ${s.iccid} | ${s.operador}`;
+            datalist.appendChild(opt);
+        });
+    }
+
+    // Listener para el selector de SIM en movimientos (ahora con input para datalist)
+    document.addEventListener('DOMContentLoaded', () => {
+        const selectSim = document.getElementById('selectSim');
+        if (selectSim) {
+            selectSim.addEventListener('input', (e) => {
+                const valor = e.target.value;
+                const movTipo = document.getElementById('tipoMovimiento').value;
+
+                // Buscar la SIM por número o por ICCID (para mayor flexibilidad)
+                const simObj = GLOBAL_SIMS.find(s =>
+                    s.numero.toString() === valor.toString() ||
+                    s.iccid.toString() === valor.toString()
+                );
+
+                if (simObj) {
+                    document.getElementById('iccidSim').value = simObj.iccid;
+                    document.getElementById('numeroSim').value = simObj.numero;
+                    document.getElementById('operador').value = simObj.operador;
+                    document.getElementById('idSim').value = simObj.idSim;
+                    document.getElementById('simSelectedInfo').innerHTML = `📌 <strong>Línea:</strong> ${simObj.numero} | <strong>ICCID:</strong> ${simObj.iccid}`;
+
+                    // Si es traslado solo, el origen viene de la SIM
+                    if (movTipo === 'traslado_sim_solo') {
+                        document.getElementById('ubicacionOrigen').value = simObj.ubicacion || 'Bodega';
+                    }
+                } else {
+                    document.getElementById('iccidSim').value = '';
+                    document.getElementById('numeroSim').value = '';
+                    document.getElementById('operador').value = '';
+                    document.getElementById('idSim').value = '';
+                    document.getElementById('simSelectedInfo').innerHTML = '';
+
+                    if (movTipo === 'traslado_sim_solo') {
+                        document.getElementById('ubicacionOrigen').value = '';
+                    }
+                }
+            });
+        }
+
+        // Listener para los radio buttons de cambio de SIM
+        const radiosCambio = document.getElementsByName('simACambiarRadio');
+        radiosCambio.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                const simACambiarInput = document.getElementById('simACambiar');
+                if (simACambiarInput) simACambiarInput.value = e.target.value;
+            });
+        });
+
+        // Formulario SIM
+        const simForm = document.getElementById('simForm');
+        if (simForm) {
+            simForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                const simData = {
+                    numero: document.getElementById('addSimNumero').value,
+                    iccid: document.getElementById('addSimIccid').value,
+                    operador: document.getElementById('addSimOperador').value,
+                    ubicacion: document.getElementById('addSimUbicacion').value
+                };
+
+                // Validación de ubicación maestre
+                if (!UBICACIONES_CACHE.includes(simData.ubicacion)) {
+                    document.getElementById('simMessage').innerHTML = `<div class="alert alert-error">❌ Error: La ubicación "${simData.ubicacion}" no es válida.</div>`;
+                    return;
+                }
+
+                document.getElementById('simLoading').classList.add('active');
+                google.script.run
+                    .withSuccessHandler(res => {
+                        document.getElementById('simLoading').classList.remove('active');
+                        if (res.success) {
+                            document.getElementById('simMessage').innerHTML = `<div class="alert alert-success">${res.message}</div>`;
+                            simForm.reset();
+                            loadSimData();
+                        } else {
+                            document.getElementById('simMessage').innerHTML = `<div class="alert alert-error">${res.message}</div>`;
+                        }
+                    })
+                    .addSimCard(simData);
+            });
+        }
+    });
+    // Cargar datos al inicio con validación de seguridad
+    window.onload = function () {
+        // Al cargar, solo mostramos el overlay de bienvenida
+        console.log('🏁 App lista. Esperando login...');
+    };
+
+    function startLogin() {
+        const welcome = document.getElementById('login-welcome');
+        const loading = document.getElementById('login-loading');
+
+        if (welcome) welcome.style.display = 'none';
+        if (loading) loading.style.display = 'block';
+
+        checkAccess();
+    }
+
+    function checkAccess() {
+        const overlay = document.getElementById('login-overlay');
+        const loading = document.getElementById('login-loading');
+        const errorDiv = document.getElementById('login-error');
+        const errorMsg = document.getElementById('login-error-msg');
+
+        google.script.run
+            .withSuccessHandler(function (result) {
+                if (result.access) {
+                    CURRENT_USER = result;
+                    console.log('✅ Acceso concedido:', CURRENT_USER.nombre, `(${CURRENT_USER.rol})`);
+
+                    // Aplicar restricciones visuales según rol
+                    applyRoleRestrictions(CURRENT_USER.rol);
+
+                    // Cargar datos
+                    loadAllData();
+                    cargarUsuarios();
+                    cargarUbicaciones();
+
+                    // Auto-completar identidad en formularios
+                    setTimeout(() => {
+                        const uProd = document.getElementById('usuarioProducto');
+                        const uMov = document.getElementById('usuario');
+                        if (uProd) uProd.value = CURRENT_USER.nombre;
+                        if (uMov) uMov.value = CURRENT_USER.nombre;
+                        console.log('✍️ Identidad auto-completada en formularios');
+                    }, 500);
+
+                    // Ocultar overlay
+                    overlay.style.display = 'none';
+                } else {
+                    loading.style.display = 'none';
+                    errorDiv.style.display = 'block';
+                    errorMsg.textContent = result.message || 'No tienes permiso para acceder a esta aplicación.';
+                }
+            })
+            .withFailureHandler(function (err) {
+                loading.style.display = 'none';
+                errorDiv.style.display = 'block';
+                errorMsg.textContent = 'Error de conexión con el servidor: ' + err;
+            })
+            .checkUserAccess();
+    }
+
+    function applyRoleRestrictions(rol) {
+        console.log('🔐 Aplicando restricciones para el rol:', rol);
+
+        // 1. Restricciones para CONSULTA (Lectura profunda)
+        if (rol === 'CONSULTA') {
+            document.querySelectorAll('.tab').forEach(tab => {
+                const text = tab.textContent.toLowerCase();
+                // Ahora CONSULTA puede ver SIM Cards (igual que editor)
+                if (text.includes('productos') || text.includes('movimientos') || text.includes('responsables')) {
+                    tab.classList.add('role-restricted');
+                }
+            });
+        }
+
+        // 2. Restricciones transversales para no-ADMINS (CONSULTA y EDITOR)
+        if (rol !== 'ADMIN') {
+            document.querySelectorAll('.admin-only').forEach(el => {
+                el.classList.add('role-restricted');
+                // Si es un <option>, lo deshabilitamos también
+                if (el.tagName === 'OPTION') el.disabled = true;
+            });
+        }
+
+        console.log('✅ Restricciones aplicadas.');
+    }
+
+    // Mostrar / ocultar campos SIMCARD según tipo de movimiento
+    document.addEventListener('DOMContentLoaded', () => {
+        const tipoMovimiento = document.getElementById('tipoMovimiento');
+        const simFields = document.getElementById('simFields');
+
+        if (!tipoMovimiento || !simFields) return;
+
+        const simTypes = ['asignacion_sim', 'cambio_sim', 'retiro_sim', 'retiro_total_sim', 'traslado_sim_solo'];
+
+        tipoMovimiento.addEventListener('change', () => {
+            const val = tipoMovimiento.value;
+            const isSim = simTypes.includes(val);
+            const isRetiroSimple = (val === 'retiro_sim');
+            const isRetiroTotal = (val === 'retiro_total_sim');
+            const isTrasladoSolo = (val === 'traslado_sim_solo');
+            const isRetiro = isRetiroSimple || isRetiroTotal;
+
+            simFields.style.display = isSim ? 'block' : 'none';
+
+            // Mostrar/ocultar selector principal de SIM (ocultar en retiro total)
+            const simSelectorCard = document.getElementById('simSelectorCard');
+            if (simSelectorCard) simSelectorCard.style.display = isRetiroTotal ? 'none' : 'block';
+
+            // Mostrar/ocultar panel de estado SIM (solo retiro_sim)
+            const simEstadoContainer = document.getElementById('simEstadoRetiroContainer');
+            if (simEstadoContainer) simEstadoContainer.style.display = isRetiroSimple ? 'block' : 'none';
+
+            // Mostrar/ocultar panel de retiro total
+            const simTotalContainer = document.getElementById('simTotalRetiroContainer');
+            if (simTotalContainer) simTotalContainer.style.display = isRetiroTotal ? 'block' : 'none';
+
+            // Si es retiro total, poblar los labels con las SIMs del equipo
+            if (isRetiroTotal) {
+                const placa = document.getElementById('movPlaca').value;
+                const producto = productosCache.find(p => p.placa === placa);
+                const sim1 = producto?.sim1 || '';
+                const sim2 = producto?.sim2 || '';
+                document.getElementById('sim1NumeroLabel').textContent = sim1 || 'Sin SIM';
+                document.getElementById('sim2NumeroLabel').textContent = sim2 || 'Sin SIM';
+                document.getElementById('sim1RetiroFields').style.display = sim1 ? 'block' : 'none';
+                document.getElementById('sim2RetiroFields').style.display = sim2 ? 'block' : 'none';
+            }
+
+            // --- LÓGICA DE MIGRACIÓN DE UBICACIÓN DESTINO ---
+            const containerDestino = document.getElementById('containerDestino');
+            const placeholder = document.getElementById('simLocationPlaceholder');
+            const labelDestino = document.getElementById('labelDestino');
+
+            if (isSim) {
+                if (isRetiroSimple) {
+                    labelDestino.innerHTML = '📍 Ubicación donde quedará la SIM *';
+                    simEstadoContainer.appendChild(containerDestino);
+                    containerDestino.style.display = '';
+                    document.getElementById('ubicacionDestino').required = true;
+                } else if (isRetiroTotal) {
+                    // En retiro total el campo de ubicación general no aplica, ocultarlo
+                    containerDestino.style.display = 'none';
+                    document.getElementById('ubicacionDestino').required = false;
+                } else if (isTrasladoSolo) {
+                    labelDestino.innerHTML = '📍 Nueva Ubicación en Bodega para esta SIM *';
+                    simSelectorCard.appendChild(containerDestino);
+                    containerDestino.style.display = '';
+                    document.getElementById('ubicacionDestino').required = true;
+                    // Desactivar campos de equipo si es necesario
+                    document.getElementById('movPlaca').required = false;
+                    document.getElementById('movSerial').required = false;
+                    document.getElementById('movPlaca').value = '';
+                    document.getElementById('movSerial').value = '';
+                    document.getElementById('movPlaca').parentElement.style.opacity = '0.5';
+                    document.getElementById('movSerial').parentElement.style.opacity = '0.5';
+                } else if (val === 'cambio_sim') {
+                    labelDestino.innerHTML = '📍 Ubicación de BODEGA para la SIM que SALE *';
+                    const simACambiarContainer = document.getElementById('simACambiarContainer');
+                    if (simACambiarContainer) simACambiarContainer.appendChild(containerDestino);
+                    containerDestino.style.display = '';
+                    document.getElementById('ubicacionDestino').required = true;
+                    document.getElementById('movPlaca').required = true;
+                    document.getElementById('movSerial').required = true;
+                    document.getElementById('movPlaca').parentElement.style.opacity = '1';
+                    document.getElementById('movSerial').parentElement.style.opacity = '1';
+                } else if (val === 'asignacion_sim') {
+                    // En asignación la SIM hereda el ORIGEN del equipo, no hay destino
+                    containerDestino.style.display = 'none';
+                    document.getElementById('ubicacionDestino').required = false;
+                    document.getElementById('movPlaca').required = true;
+                    document.getElementById('movSerial').required = true;
+                    document.getElementById('movPlaca').parentElement.style.opacity = '1';
+                    document.getElementById('movSerial').parentElement.style.opacity = '1';
+                } else {
+                    containerDestino.style.display = '';
+                    document.getElementById('ubicacionDestino').required = true;
+                    labelDestino.innerHTML = '📍 Ubicación Destino del Equipo y SIM *';
+                    simSelectorCard.appendChild(containerDestino);
+                    document.getElementById('movPlaca').required = true;
+                    document.getElementById('movSerial').required = true;
+                    document.getElementById('movPlaca').parentElement.style.opacity = '1';
+                    document.getElementById('movSerial').parentElement.style.opacity = '1';
+                }
+                cargarSimsContextuales();
+            } else {
+                // Mover de vuelta a la grid general de movimientos
+                const containerOrigen = document.getElementById('ubicacionOrigen').parentElement;
+                containerOrigen.parentElement.appendChild(containerDestino);
+                containerDestino.style.display = '';
+
+                const inputDestino = document.getElementById('ubicacionDestino');
+
+                if (val === 'baja_activo') {
+                    labelDestino.innerHTML = '📍 Ubicación de Disposición Final *';
+
+                    // Búsqueda dinámica en el recurso de ubicaciones (evita texto "quemado")
+                    const ubicacionFinal = UBICACIONES_CACHE.find(u => u.includes('2014')) || '2014 DISPOSICION FINAL AMBIENTAL';
+
+                    inputDestino.value = ubicacionFinal;
+                    inputDestino.readOnly = true;
+                    inputDestino.style.backgroundColor = '#f8f9fa';
+                    inputDestino.style.cursor = 'not-allowed';
+                    inputDestino.required = true;
+                } else {
+                    inputDestino.readOnly = false;
+                    inputDestino.style.backgroundColor = '';
+                    inputDestino.style.cursor = '';
+                    inputDestino.required = true;
+                    labelDestino.innerHTML = 'Ubicacion Destino *';
+                    if (inputDestino.value.includes('2014')) {
+                        inputDestino.value = '';
+                        const respInfo = document.getElementById('responsableDestinoInfo');
+                        if (respInfo) respInfo.style.display = 'none';
+                    }
+                }
+
+                // Limpia campos si no es SIM
+                document.getElementById('idSim').value = '';
+                document.getElementById('numeroSim').value = '';
+                document.getElementById('operador').value = '';
+                document.getElementById('simSelectedInfo').innerHTML = '';
+                document.getElementById('selectSim').value = '';
+            }
+        });
+    });
+
+    //cargar placas desde productos
+    let productosCache = [];
+
+
+    function cargarUsuarios() {
+        google.script.run
+            .withSuccessHandler(usuarios => {
+                const selectFilter = document.getElementById('filterUsuario');
+                if (!selectFilter) return;
+
+                // Limpiar opciones del filtro
+                selectFilter.innerHTML = '<option value="">Todos los usuarios</option>';
+
+                usuarios.forEach(u => {
+                    const optFilter = document.createElement('option');
+                    optFilter.value = u.nombre;
+                    optFilter.textContent = u.nombre;
+                    selectFilter.appendChild(optFilter);
+                });
+            })
+            .withFailureHandler(err => {
+                console.error('Error al cargar usuarios para filtro:', err);
+            })
+            .getUsuariosActivos();
+    }
+
+    function cargarResponsables() {
+        google.script.run
+            .withSuccessHandler(responsables => {
+                GLOBAL_RESPONSABLES = responsables || [];
+                const selectResp = document.getElementById('asigResponsable');
+                if (selectResp) {
+                    selectResp.innerHTML = '<option value="">Seleccione o cree responsable...</option>';
+                    GLOBAL_RESPONSABLES.forEach(r => {
+                        const opt = document.createElement('option');
+                        opt.value = r.id;
+                        opt.textContent = `${r.nombre} ${r.telefono ? '(' + r.telefono + ')' : ''}`;
+                        selectResp.appendChild(opt);
+                    });
+                }
+            })
+            .withFailureHandler(err => console.error('Error cargando responsables:', err))
+            .getResponsables();
+    }
+
+    function cargarUbicaciones() {
+        google.script.run
+            .withSuccessHandler(ubicaciones => {
+                const datalist = document.getElementById('datalistUbicaciones');
+                const datalistResp = document.getElementById('datalistUbicacionesResponsables');
+
+                if (datalist) datalist.innerHTML = '';
+                if (datalistResp) datalistResp.innerHTML = '';
+
+                UBICACIONES_CACHE = []; // Limpiar cache
+                mapUbicacionResponsableId = {}; // Limpiar mapa
+
+                if (ubicaciones.length > 0) {
+                    ubicaciones.forEach(u => {
+                        const opt = document.createElement('option');
+                        opt.value = u.display;
+                        if (datalist) datalist.appendChild(opt);
+
+                        const optResp = document.createElement('option');
+                        optResp.value = u.display;
+                        if (datalistResp) datalistResp.appendChild(optResp);
+
+                        UBICACIONES_CACHE.push(u.display); // Guardar en el cache
+
+                        if (u.idResponsable) {
+                            mapUbicacionResponsableId[u.display] = {
+                                id: u.idResponsable,
+                                nombre: u.responsableNombre,
+                                telefono: u.responsableTelefono
+                            };
+                        }
+                    });
+                    console.log('✔ Ubicaciones cargadas en datalist y cache:', UBICACIONES_CACHE.length);
+                }
+            })
+            .withFailureHandler(err => {
+                console.error('Error al cargar ubicaciones:', err);
+            })
+            .getUbicacionesActivas();
+    }
+
+    function cargarPlacas() {
+
+        google.script.run
+            .withSuccessHandler(productos => {
+
+                console.log('✔ Productos recibidos en front:', productos);
+
+                if (!Array.isArray(productos)) {
+                    console.error('❌ productos no es un array', productos);
+                    return;
+                }
+
+                productosCache = productos;
+                PLACAS_CACHE = [];
+                const datalist = document.getElementById('datalistPlacas');
+
+                if (datalist) {
+                    datalist.innerHTML = '';
+                    productos.forEach(p => {
+                        if (p.estado !== 'baja_activo') {
+                            const opt = document.createElement('option');
+                            opt.value = p.placa;
+                            // El label del datalist ayuda a encontrar por modelo/tipo
+                            opt.textContent = `${p.tipo} - ${p.modelo}`;
+                            datalist.appendChild(opt);
+                            PLACAS_CACHE.push(p.placa);
+                        }
+                    });
+                }
+            })
+            .withFailureHandler(err => {
+                console.error('❌ Error al cargar placas', err);
+            })
+            .getProductosParaMovimientos(); // ✅ ESTA LÍNEA ES LA CLAVE
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+
+        // Listener para cambio de placa (ahora con input para datalist)
+        const movPlaca = document.getElementById('movPlaca');
+
+        if (movPlaca) {
+            movPlaca.addEventListener('input', e => {
+                const placa = e.target.value;
+                const producto = productosCache.find(p => p.placa === placa);
+
+                if (!producto) {
+                    // Limpiar campos si la placa no es válida
+                    document.getElementById('movSerial').value = '';
+                    document.getElementById('ubicacionOrigen').value = '';
+                    document.getElementById('movTipo').value = '';
+                    return;
+                }
+
+                document.getElementById('movSerial').value = producto.serial || '';
+                document.getElementById('ubicacionOrigen').value = producto.ubicacion || '';
+                document.getElementById('movTipo').value = producto.tipo || '';
+
+                // Actualizar SIMs si el tipo de movimiento es SIM
+                const movTipo = document.getElementById('tipoMovimiento').value;
+                if (['asignacion_sim', 'cambio_sim', 'retiro_sim'].includes(movTipo)) {
+                    cargarSimsContextuales();
+                }
+
+                // Si es retiro_total_sim, actualizar labels de SIM 1 y SIM 2 con el nuevo equipo
+                if (movTipo === 'retiro_total_sim') {
+                    const sim1 = producto?.sim1 || '';
+                    const sim2 = producto?.sim2 || '';
+                    document.getElementById('sim1NumeroLabel').textContent = sim1 || 'Sin SIM';
+                    document.getElementById('sim2NumeroLabel').textContent = sim2 || 'Sin SIM';
+                    document.getElementById('sim1RetiroFields').style.display = sim1 ? 'block' : 'none';
+                    document.getElementById('sim2RetiroFields').style.display = sim2 ? 'block' : 'none';
+                }
+
+                // Validación visual preliminar de 2 SIMs
+                if (movTipo === 'asignacion_sim') {
+                    const count = [producto.sim1, producto.sim2].filter(n => n && n !== '').length;
+                    const btn = document.querySelector('#movementForm button[type="submit"]');
+                    if (count >= 2) {
+                        document.getElementById('movementMessage').innerHTML = `<div class="alert alert-error">🚫 BLOQUEADO: Este equipo ya tiene 2 SIMs asignadas (${producto.sim1}, ${producto.sim2}). No puedes asignar más.</div>`;
+                        if (btn) btn.disabled = true;
+                    } else {
+                        document.getElementById('movementMessage').innerHTML = '';
+                        if (btn) btn.disabled = false;
+                    }
+                } else {
+                    const btn = document.querySelector('#movementForm button[type="submit"]');
+                    if (btn) btn.disabled = false;
+                }
+
+                // 🔒 Bloqueamos edición manual (buena UX)
+                document.getElementById('movSerial').readOnly = true;
+                document.getElementById('ubicacionOrigen').readOnly = true;
+                // movTipo ya es readonly por HTML
+            });
+        }
+
+        // Mostrar responsable en Ubicación Destino (Movimientos)
+        const ubicacionDestino = document.getElementById('ubicacionDestino');
+        const responsableInfo = document.getElementById('responsableDestinoInfo');
+
+        if (ubicacionDestino && responsableInfo) {
+            ubicacionDestino.addEventListener('input', e => {
+                const ubiVal = e.target.value;
+                if (mapUbicacionResponsableId[ubiVal]) {
+                    const rInfo = mapUbicacionResponsableId[ubiVal];
+                    responsableInfo.textContent = `👤 Encargado: ${rInfo.nombre} ${rInfo.telefono ? '(' + rInfo.telefono + ')' : ''}`;
+                    responsableInfo.style.display = 'block';
+                } else {
+                    responsableInfo.style.display = 'none';
+                    responsableInfo.textContent = '';
+                }
+            });
+        }
+
+        // Lógica formulario Nuevo/Editar Responsable
+        const responsablesForm = document.getElementById('responsablesForm');
+        if (responsablesForm) {
+            responsablesForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                const id = document.getElementById('respId').value;
+                const responsable = {
+                    nombre: document.getElementById('respNombre').value,
+                    telefono: document.getElementById('respTelefono').value,
+                    email: document.getElementById('respEmail').value
+                };
+
+                const msgDiv = document.getElementById('responsableMessage');
+                msgDiv.innerHTML = '<div class="alert alert-info">⌛ Guardando...</div>';
+
+                if (id) {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            msgDiv.innerHTML = res.success ? `<div class="alert alert-success">✅ ${res.message}</div>`
+                                : `<div class="alert alert-error">❌ ${res.message}</div>`;
+                            if (res.success) { resetRespForm(); cargarResponsables(); }
+                        })
+                        .withFailureHandler(err => msgDiv.innerHTML = `<div class="alert alert-error">❌ Error: ${err}</div>`)
+                        .updateResponsable(id, responsable);
+                } else {
+                    google.script.run
+                        .withSuccessHandler(res => {
+                            msgDiv.innerHTML = res.success ? `<div class="alert alert-success">✅ ${res.message}</div>`
+                                : `<div class="alert alert-error">❌ ${res.message}</div>`;
+                            if (res.success) { resetRespForm(); cargarResponsables(); }
+                        })
+                        .withFailureHandler(err => msgDiv.innerHTML = `<div class="alert alert-error">❌ Error: ${err}</div>`)
+                        .addResponsable(responsable);
+                }
+            });
+        }
+
+        // Lógica formulario Asignar Responsable a Ubicación
+        const asignarResponsableForm = document.getElementById('asignarResponsableForm');
+        if (asignarResponsableForm) {
+            asignarResponsableForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                const ubi = document.getElementById('asigUbicacion').value;
+                const respId = document.getElementById('asigResponsable').value;
+
+                const msgDiv = document.getElementById('responsableMessage');
+                msgDiv.innerHTML = '<div class="alert alert-info">⌛ Asignando...</div>';
+
+                google.script.run
+                    .withSuccessHandler(res => {
+                        msgDiv.innerHTML = res.success ? `<div class="alert alert-success">✅ ${res.message}</div>`
+                            : `<div class="alert alert-error">❌ ${res.message}</div>`;
+                        if (res.success) {
+                            document.getElementById('asigUbicacion').value = '';
+                            document.getElementById('asigResponsable').value = '';
+                            cargarUbicaciones(); // Recargar datos de ubicación-responsable
+                        }
+                    })
+                    .withFailureHandler(err => msgDiv.innerHTML = `<div class="alert alert-error">❌ Error: ${err}</div>`)
+                    .assignResponsableToUbicacion(ubi, respId);
+            });
+        }
+
+    });
+
+    function resetRespForm() {
+        document.getElementById('respId').value = '';
+        document.getElementById('respNombre').value = '';
+        document.getElementById('respTelefono').value = '';
+        document.getElementById('respEmail').value = '';
+        document.getElementById('responsableMessage').innerHTML = '';
+    }
+
+    // Reporte de Responsables
+    function cargarReporteResponsables() {
+        const loading = document.getElementById('reporteResponsablesLoading');
+        const container = document.getElementById('reporteResponsablesContenedor');
+
+        loading.style.display = 'block';
+        container.innerHTML = '';
+
+        google.script.run
+            .withSuccessHandler(res => {
+                loading.style.display = 'none';
+                if (!res.success) {
+                    container.innerHTML = `<div class="alert alert-error">❌ Error: ${res.message}</div>`;
+                    return;
+                }
+
+                if (res.data.length === 0) {
+                    container.innerHTML = '<div style="text-align: center; color: #777; width: 100%; padding: 20px;">No hay activos asignados a responsables.</div>';
+                    return;
+                }
+
+                res.data.forEach(resp => {
+                    let totalEquipos = resp.activos.filter(a => a.tipo === 'Dispositivo').length;
+                    let totalSims = resp.activos.filter(a => a.tipo === 'SIM').length;
+
+                    let listaHTML = resp.activos.map(a =>
+                        `<li style="margin-bottom: 5px; font-size: 13px;">
+                            <strong>${a.tipo}:</strong> ${a.detalle} <br>
+                            <span style="color: #888; font-size: 12px;">📍 ${a.ubicacion}</span>
+                         </li>`
+                    ).join('');
+
+                    container.innerHTML += `
+                        <div style="background: white; border: 1px solid #ddd; border-top: 4px solid #7A3A95; border-radius: 8px; padding: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+                            <h4 style="color: #333; margin-bottom: 10px; font-size: 16px;">${resp.nombre}</h4>
+                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                                <span class="badge" style="background-color: #f1ebd5; color: #b18704;">🔌 ${totalEquipos} Docs</span>
+                                <span class="badge" style="background-color: #ebe4fa; color: #6a1b9a;">📱 ${totalSims} SIMs</span>
+                            </div>
+                            <ul style="list-style: none; padding: 0; margin: 0; max-height: 150px; overflow-y: auto; border-top: 1px solid #eee; padding-top: 10px;">
+                                ${listaHTML}
+                            </ul>
+                            <div style="margin-top: 10px; text-align: right;">
+                                <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px; border-radius: 4px;" onclick="editarResponsableFront('${resp.idResponsable}')">✏️ Editar Usuario</button>
+                            </div>
+                        </div>
+                    `;
+                });
+            })
+            .withFailureHandler(err => {
+                loading.style.display = 'none';
+                container.innerHTML = `<div class="alert alert-error">❌ Error cargando reporte: ${err}</div>`;
+            })
+            .getInventarioPorResponsable();
+    }
+
+    function editarResponsableFront(id) {
+        const resp = GLOBAL_RESPONSABLES.find(r => r.id === id);
+        if (resp) {
+            document.getElementById('respId').value = resp.id;
+            document.getElementById('respNombre').value = resp.nombre || '';
+            document.getElementById('respTelefono').value = resp.telefono || '';
+            document.getElementById('respEmail').value = resp.email || '';
+
+            // Hacer scroll hacia arriba
+            document.getElementById('responsablesForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            document.getElementById('responsableMessage').innerHTML = `<div class="alert alert-info">✏️ Editando responsable: ${resp.nombre}</div>`;
+        }
+    }
+
+    function renderResumenInicio(productos) {
+        if (!Array.isArray(productos) || productos.length === 0) {
+            console.warn('⚠ No hay productos para mostrar en el resumen');
+            return;
+        }
+
+        const tipos = [...new Set(productos.map(p => p.tipo).filter(Boolean))].sort();
+
+        const counts = {
+            'Bodega': tipos.map(t => productos.filter(p => p.tipo === t && ['disponible', 'sinasignar'].includes(String(p.estado || '').toLowerCase().trim())).length),
+            'Asignado': tipos.map(t => productos.filter(p => p.tipo === t && String(p.estado || '').toLowerCase().trim() === 'asignado').length),
+            'Reparacion': tipos.map(t => productos.filter(p => p.tipo === t && String(p.estado || '').toLowerCase().trim() === 'reparacion').length)
+        };
+
+        const conteoBajas = {};
+
+        productos.forEach(p => {
+            if (!p.tipo) return;
+            // Gráfica 2: Bajas (Solo baja)
+            if (p.estado?.toLowerCase() === 'baja_activo') {
+                conteoBajas[p.tipo] = (conteoBajas[p.tipo] || 0) + 1;
+            }
+        });
+
+
+        // --- Render Gráfica 1 (Disponibilidad por Tipo) ---
+        const ctx = document.getElementById('graficaTipos');
+        if (ctx) {
+            if (window.graficaTiposInstance) window.graficaTiposInstance.destroy();
+            window.graficaTiposInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: tipos,
+                    datasets: [
+                        {
+                            label: 'Bodega (Disponible)',
+                            data: counts['Bodega'],
+                            backgroundColor: '#269956', // Verde
+                            borderRadius: { topLeft: 4, bottomLeft: 4 }
+                        },
+                        {
+                            label: 'Asignado',
+                            data: counts['Asignado'],
+                            backgroundColor: '#E08E1B' // Naranja/Ambar
+                        },
+                        {
+                            label: 'En Reparación',
+                            data: counts['Reparacion'],
+                            backgroundColor: '#7A3A95', // Púrpura
+                            borderRadius: { topRight: 4, bottomRight: 4 }
+                        }
+                    ]
+                },
+                options: {
+                    indexAxis: 'x', // Vertical
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: { boxWidth: 12, usePointStyle: true, font: { size: 11 } }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false
+                        }
+                    },
+                    scales: {
+                        x: {
+                            stacked: true,
+                            beginAtZero: true,
+                            ticks: { stepSize: 1 }
+                        },
+                        y: {
+                            stacked: true,
+                            grid: { display: false },
+                            ticks: { font: { weight: 'bold' } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- Render Gráfica 2 (Bajas) ---
+        const labelsBajas = Object.keys(conteoBajas);
+        const dataBajas = Object.values(conteoBajas);
+
+        const ctxBajas = document.getElementById('graficaBajas');
+        if (ctxBajas) {
+            if (window.graficaBajasInstance) window.graficaBajasInstance.destroy();
+            window.graficaBajasInstance = new Chart(ctxBajas, {
+                type: 'bar',
+                data: {
+                    labels: labelsBajas,
+                    datasets: [{
+                        label: 'Equipos Dados de Baja',
+                        data: dataBajas,
+                        backgroundColor: '#A53225' // Rojo
+                    }]
+                },
+                options: {
+                    indexAxis: 'x', // Horizontal
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: true } },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 1 }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    function loadDeviceTypes() {
+        google.script.run.withSuccessHandler(function (types) {
+            const select = document.getElementById('tipoDispositivo');
+            if (select) {
+                select.innerHTML = '<option value="">Seleccione tipo...</option>';
+                types.sort().forEach(t => {
+                    const opt = document.createElement('option');
+                    opt.value = t;
+                    opt.textContent = t;
+                    select.appendChild(opt);
+                });
+            }
+        }).getTiposDispositivos();
+    }
+
+    function logout() {
+        console.log('🔒 Cerrando sesión...');
+        CURRENT_USER = null;
+        const overlay = document.getElementById('login-overlay');
+        const welcome = document.getElementById('login-welcome');
+        const loading = document.getElementById('login-loading');
+        const errorDiv = document.getElementById('login-error');
+        if (overlay) overlay.style.display = 'flex';
+        if (welcome) welcome.style.display = 'block';
+        if (loading) loading.style.display = 'none';
+        if (errorDiv) errorDiv.style.display = 'none';
+        const uProd = document.getElementById('usuarioProducto');
+        const uMov = document.getElementById('usuario');
+        if (uProd) uProd.value = '';
+        if (uMov) uMov.value = '';
+        const pForm = document.getElementById('productForm');
+        const mForm = document.getElementById('movementForm');
+        if (pForm) pForm.reset();
+        if (mForm) mForm.reset();
+        console.log('✅ Sesión cerrada.');
+    }
+
+</script>

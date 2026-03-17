@@ -1,0 +1,588 @@
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #fdfbfb;
+        background-image:
+            radial-gradient(at 0% 0%, rgba(243, 156, 18, 0.15) 0px, transparent 50%),
+            radial-gradient(at 100% 0%, rgba(230, 126, 34, 0.1) 0px, transparent 50%),
+            radial-gradient(at 100% 100%, rgba(243, 156, 18, 0.05) 0px, transparent 50%),
+            radial-gradient(at 0% 100%, rgba(230, 126, 34, 0.15) 0px, transparent 50%);
+        background-attachment: fixed;
+        min-height: 100vh;
+        padding: 20px;
+    }
+
+    .container {
+        max-width: 1400px;
+        margin: 0 auto;
+        background: rgba(255, 255, 255, 0.97);
+        backdrop-filter: blur(10px);
+        border-radius: 15px;
+        box-shadow: 0 15px 35px rgba(243, 156, 18, 0.08), 0 5px 15px rgba(0, 0, 0, 0.05);
+        overflow: hidden;
+    }
+
+    .header {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+        padding: 30px;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .header::before {
+        content: '';
+        position: absolute;
+        top: -50%;
+        left: -10%;
+        width: 40%;
+        height: 200%;
+        background: rgba(255, 255, 255, 0.1);
+        transform: skewX(-20deg);
+    }
+
+    .header::after {
+        content: '';
+        position: absolute;
+        top: -50%;
+        right: -10%;
+        width: 40%;
+        height: 200%;
+        background: rgba(255, 255, 255, 0.1);
+        transform: skewX(-20deg);
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 20px;
+        margin-bottom: 30px;
+    }
+
+    .header img {
+        max-width: 120px;
+        margin-bottom: 15px;
+        position: relative;
+        z-index: 1;
+    }
+
+    .header h1 {
+        font-size: 28px;
+        margin-bottom: 10px;
+        position: relative;
+        z-index: 1;
+    }
+
+    .header p {
+        opacity: 0.95;
+        font-size: 14px;
+        position: relative;
+        z-index: 1;
+    }
+
+    .tabs {
+        display: flex;
+        background: #FAFAFA;
+        border-bottom: 3px solid #E08E1B;
+    }
+
+    .tab {
+        flex: 1;
+        padding: 20px;
+        text-align: center;
+        cursor: pointer;
+        background: #FAFAFA;
+        border: none;
+        font-size: 16px;
+        font-weight: bold;
+        color: #555;
+        transition: all 0.3s;
+        border-right: 1px solid #E8E8E8;
+    }
+
+    .tab:hover {
+        background: #F5F5F5;
+        color: #E08E1B;
+    }
+
+    .tab.active {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+    }
+
+    .content {
+        padding: 30px;
+    }
+
+    .tab-content {
+        display: none;
+    }
+
+    .tab-content.active {
+        display: block;
+        animation: fadeIn 0.5s;
+    }
+
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .form-group {
+        margin-bottom: 20px;
+    }
+
+    label {
+        display: block;
+        margin-bottom: 8px;
+        color: #555;
+        font-weight: bold;
+        font-size: 14px;
+    }
+
+    input,
+    select,
+    textarea {
+        width: 100%;
+        padding: 12px;
+        border: 2px solid #E8E8E8;
+        border-radius: 8px;
+        font-size: 14px;
+        transition: all 0.3s;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+        outline: none;
+        border-color: #E08E1B;
+    }
+
+    textarea {
+        resize: vertical;
+        min-height: 80px;
+    }
+
+    fieldset {
+        border: 1px dashed #ddd;
+        /* o none si no quieres borde */
+        border-radius: 6px;
+        padding: 12px;
+        min-height: 100%;
+    }
+
+    fieldset.disabled {
+        opacity: 0.7;
+    }
+
+    fieldset legend {
+        padding: 0 6px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #666;
+    }
+
+    .btn {
+        padding: 12px 30px;
+        border: none;
+        border-radius: 8px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        transition: all 0.3s;
+        margin-right: 10px;
+    }
+
+    .btn-primary {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+    }
+
+    .btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(243, 156, 18, 0.4);
+    }
+
+    .btn-secondary {
+        background: linear-gradient(135deg, #D37016 0%, #B94800 100%);
+        color: white;
+    }
+
+    .btn-secondary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(230, 126, 34, 0.4);
+    }
+
+    .btn-init {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+    }
+
+    .btn-init:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(243, 156, 18, 0.4);
+    }
+
+    .alert {
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        font-weight: 500;
+    }
+
+    .alert-success {
+        background: #FEF5E7;
+        color: #7D6608;
+        border-left: 4px solid #E08E1B;
+    }
+
+    .alert-error {
+        background: #FADBD8;
+        color: #922B21;
+        border-left: 4px solid #E74C3C;
+    }
+
+    .table-container {
+        overflow-x: auto;
+        margin-top: 20px;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        background: white;
+    }
+
+    th {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+        padding: 15px;
+        text-align: left;
+        font-weight: bold;
+    }
+
+    td {
+        padding: 12px 15px;
+        border-bottom: 1px solid #F5F5F5;
+        color: #555;
+    }
+
+    tr:hover {
+        background: #FEF9E7;
+    }
+
+    .badge {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+
+    .badge-nuevo {
+        background: #3498DB;
+        color: white;
+    }
+
+    .badge-usado {
+        background: #E08E1B;
+        color: white;
+    }
+
+    .badge-reparacion {
+        background: #E74C3C;
+        color: white;
+    }
+
+    .badge-disponible {
+        background: #27AE60;
+        color: white;
+    }
+
+    .badge-entrada {
+        background: #16A085;
+        color: white;
+    }
+
+    .badge-salida {
+        background: #D37016;
+        color: white;
+    }
+
+    .badge-ajuste {
+        background: #9B59B6;
+        color: white;
+    }
+
+    .loading {
+        display: none;
+        text-align: center;
+        padding: 20px;
+    }
+
+    .loading.active {
+        display: block;
+    }
+
+    .spinner {
+        border: 4px solid #F5F5F5;
+        border-top: 4px solid #E08E1B;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        animation: spin 1s linear infinite;
+        margin: 0 auto;
+    }
+
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
+    }
+
+    .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+    }
+
+    @media (max-width: 768px) {
+        .grid-2 {
+            grid-template-columns: 1fr;
+        }
+
+        .tabs {
+            flex-direction: column;
+        }
+    }
+
+    .init-section {
+        text-align: center;
+        padding: 40px 20px;
+        background: #F8F9FA;
+        border-radius: 8px;
+        margin-bottom: 30px;
+    }
+
+    .init-section h3 {
+        color: #555;
+        margin-bottom: 15px;
+    }
+
+    .init-section p {
+        color: #888;
+        margin-bottom: 20px;
+    }
+
+    .resumen-grafica {
+        height: 200px;
+    }
+
+    #graficaTipos {
+        max-height: 200px;
+    }
+
+    /* --- NUEVOS ESTILOS PARA REGISTROS --- */
+    .filter-bar {
+        display: flex;
+        gap: 15px;
+        margin-bottom: 20px;
+        background: white;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+        flex-wrap: wrap;
+        align-items: center;
+        /* Alineación centrada verticalmente */
+    }
+
+    .filter-group {
+        flex: 1;
+        min-width: 200px;
+    }
+
+    .filter-group label {
+        font-size: 12px;
+        margin-bottom: 5px;
+        color: #666;
+    }
+
+    .table-scroll {
+        max-height: 400px;
+        overflow-y: auto;
+        border: 1px solid #E8E8E8;
+        border-radius: 8px;
+    }
+
+    .table-scroll thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        box-shadow: 0 2px 2px rgba(0, 0, 0, 0.1);
+    }
+
+    /* Badge personalizada para placas */
+    .badge-placa {
+        background-color: #EBF5FB;
+        /* Azul muy claro */
+        color: #2980B9;
+        /* Azul fuerte para contraste */
+        border: 1px solid #AED6F1;
+        font-weight: 600;
+        padding: 4px 8px;
+        border-radius: 4px;
+    }
+
+    /* Fila interactiva para drill-down */
+    tr.clickable {
+        cursor: pointer;
+        transition: background-color 0.2s;
+    }
+
+    tr.clickable:hover {
+        background-color: #FEF9E7 !important;
+        /* Color hover suave */
+        border-left: 3px solid #E08E1B;
+    }
+
+    tr.selected-row {
+        background-color: #FDEBD0 !important;
+        border-left: 5px solid #D37016;
+        font-weight: bold;
+    }
+
+    /* --- ESTILOS LOGIN / BLOQUEO --- */
+    #login-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, #2C3E50 0%, #000000 100%);
+        z-index: 9999;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        color: white;
+    }
+
+    .login-card {
+        background: white;
+        padding: 40px;
+        border-radius: 15px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        text-align: center;
+        max-width: 500px;
+        width: 90%;
+        color: #333;
+    }
+
+    .login-card img {
+        max-width: 300px;
+        margin-bottom: 20px;
+    }
+
+    .login-card h2 {
+        margin-bottom: 10px;
+        color: #D37016;
+    }
+
+    .login-card p {
+        margin-bottom: 20px;
+        font-size: 14px;
+        color: #666;
+    }
+
+    .access-denied {
+        color: #C0392B;
+        font-weight: bold;
+        margin-top: 15px;
+        padding: 10px;
+        background: #FADBD8;
+        border-radius: 5px;
+        display: none;
+    }
+
+    .btn-login {
+        background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%);
+        color: white;
+        border: none;
+        padding: 15px 30px;
+        border-radius: 30px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 20px auto 0;
+        transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        box-shadow: 0 5px 15px rgba(230, 126, 34, 0.3);
+    }
+
+    .btn-login:hover {
+        transform: scale(1.05);
+        box-shadow: 0 8px 25px rgba(230, 126, 34, 0.5);
+    }
+
+    .btn-login:active {
+        transform: scale(0.95);
+    }
+
+    /* Ocultar elementos según rol */
+    .role-restricted {
+        display: none !important;
+    }
+
+    /* Botón Logoout */
+    .btn-logout {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        background: rgba(255, 255, 255, 0.2);
+        color: white;
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        padding: 8px 15px;
+        border-radius: 20px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .btn-logout:hover {
+        background: white;
+        color: #D37016;
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+    }
+
+    .btn-logout:active {
+        transform: translateY(0);
+    }
+</style>
+```

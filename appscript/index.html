@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <base target="_top">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Inventario - Flota La Macarena</title>
+    <?!= include('Styles'); ?>
+</head>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<body>
+    <!-- Pantalla de Login / Bloqueo -->
+    <div id="login-overlay">
+        <div class="login-card">
+            <img src="https://i.postimg.cc/mkKxbGQt/inventario.png" alt="Flota La Macarena">
+
+            <div id="login-welcome">
+                <h2>Bienvenido</h2>
+                <p>Sistema de Gestión de Inventario</p>
+                <button class="btn-login" onclick="startLogin()">
+                    <span>🚀 Ingresar con Google</span>
+                </button>
+            </div>
+
+            <div id="login-loading" style="display:none;">
+                <div class="spinner"></div>
+                <p style="margin-top:15px; font-weight:600; color:#D37016;">Verificando identidad...</p>
+            </div>
+
+            <div id="login-error" class="access-denied">
+                <h3>🚫 Acceso Denegado</h3>
+                <p id="login-error-msg"></p>
+                <small>Asegúrate de estar usando el correo corporativo registrado.</small>
+                <button class="btn btn-secondary" onclick="location.reload()"
+                    style="margin-top:15px; font-size:12px;">Reintentar</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="header">
+            <img src="https://i.postimg.cc/mkKxbGQt/inventario.png" alt="Flota La Macarena">
+            <h1>Sistema de Inventario</h1>
+            <p>Flota La Macarena - Calle 127A 53a-45 torre 2 Oficina 201, Bogotá | Tel: 421 2256 ext 7100</p>
+            <button class="btn-logout" onclick="logout()" title="Cerrar Sesión">
+                <span>🚪 Salir</span>
+            </button>
+        </div>
+
+        <div class="tabs">
+            <button class="tab active" onclick="showTab('inicio', this)">🏠 Inicio</button>
+            <button class="tab" onclick="showTab('productos', this)">📦 Productos</button>
+            <button class="tab" onclick="showTab('movimientos', this)">🔄 Movimientos</button>
+            <button class="tab" onclick="showTab('simcards', this)">📱 SIM Cards</button>
+            <button class="tab" onclick="showTab('responsables', this)">👤 Responsables</button>
+            <button class="tab" onclick="showTab('registros', this)">📊 Registros</button>
+        </div>
+
+        <div class="content">
+            <!-- Tab Inicio -->
+            <div id="inicio" class="tab-content active">
+                <h3 style="color: #555; margin-bottom: 20px;">Resumen del Sistema</h3>
+                <div class="grid">
+                    <div
+                        style="background: linear-gradient(135deg, #E08E1B 0%, #D37016 100%); padding: 30px; border-radius: 10px; color: white; text-align: center;">
+                        <h2 id="totalProducts">0</h2>
+                        <p>Total Productos</p>
+                    </div>
+                </div>
+                <h3 style="color: #555; margin-bottom: 20px;">Inventario por tipo 📊</h3>
+                <div class="resumen_grafica" style="height: 300px;">
+                    <canvas id="graficaTipos"></canvas>
+                </div>
+
+                <div class="resumen-grafica" style="margin-top: 40px; border-top: 1px solid #eee; padding-top: 20px;">
+                    <h3 style="color: #A53225;">📉 Dispositivos en Baja (Histórico)</h3>
+                    <canvas id="graficaBajas"></canvas>
+                </div>
+            </div>
+
+            <!-- Tab Productos -->
+            <div id="productos" class="tab-content">
+                <h2 style="color: #555; margin-bottom: 20px;">➕ Agregar Nuevo Producto</h2>
+
+                <div id="productMessage"></div>
+
+                <form id="productForm">
+                    <div class="form-group">
+                        <label>👤 Usuario Registra *</label>
+                        <input type="text" id="usuarioProducto" readonly required
+                            style="background-color: #f8f9fa; cursor: not-allowed;"
+                            placeholder="Autocompletado al ingresar...">
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Tipo de Dispositivo *</label>
+                            <select id="tipoDispositivo" required>
+                                <option value="">Cargando tipos...</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Modelo *</label>
+                            <input type="text" id="modelo" required placeholder="Ej: HP ProBook 440, Dell EliteBook...">
+                        </div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Placa de Inventario *</label>
+                            <input type="text" id="placa" required placeholder="Ej: 1528-001111">
+                        </div>
+
+                        <div class="form-group">
+                            <label>Número de Serie *</label>
+                            <input type="text" id="serial" required placeholder="Ej: SN123456789">
+                        </div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Ubicación *</label>
+                            <input type="text" id="ubicacion" list="datalistUbicaciones" required
+                                placeholder="Escriba Código o Nombre...">
+                            <datalist id="datalistUbicaciones"></datalist>
+                        </div>
+
+                        <div class="form-group">
+                            <label>📄 Factura / Soporte de Compra</label>
+                            <input type="file" id="archivoFactura" accept=".pdf,image/*">
+                            <small class="hint">📎 Opcional: Adjunte la factura o guía de ingreso</small>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">💾 Guardar Producto</button>
+                </form>
+
+                <div class="loading" id="productLoading">
+                    <div class="spinner"></div>
+                    <p>Guardando producto...</p>
+                </div>
+            </div>
+
+            <!-- Tab Movimientos -->
+            <div id="movimientos" class="tab-content">
+                <h2 style="color: #555; margin-bottom: 20px;">🔄 Registrar Movimiento</h2>
+
+                <div id="movementMessage"></div>
+
+                <form id="movementForm">
+                    <div class="form-group">
+                        <label>👤 Usuario Responsable *</label>
+                        <input type="text" id="usuario" readonly required
+                            style="background-color: #f8f9fa; cursor: not-allowed;"
+                            placeholder="Autocompletado al ingresar...">
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Placa de Inventario*</label>
+                            <input type="text" id="movPlaca" list="datalistPlacas" required
+                                placeholder="Escriba Placa o Tipo...">
+                            <datalist id="datalistPlacas"></datalist>
+                        </div>
+                        <div class="form-group">
+                            <label>Tipo de Movimiento *</label>
+                            <select id="tipoMovimiento" required>
+                                <option value="">Seleccione...</option>
+
+                                <option value="traslado_regional">Traslado a Regional</option>
+                                <option value="asignacion_oficina">Asignación a Oficina</option>
+                                <option value="prestamo">Salida por Préstamo</option>
+                                <option value="retorno_soporte">Retorno para Soporte</option>
+                                <option value="envio_garantia">Envío a Proveedor (Garantía)</option>
+                                <option value="reingreso_proveedor">Reingreso de Soporte/Proveedor</option>
+                                <option value="baja_activo" class="admin-only">Baja de Activo</option>
+                                <!-- SIM -->
+                                <option value="asignacion_sim">Asignación de SIMCARD</option>
+                                <option value="cambio_sim">Cambio de SIMCARD</option>
+                                <option value="retiro_sim">Retiro de SIMCARD</option>
+                                <option value="retiro_total_sim">Retiro de TODAS las SIMs</option>
+                                <option value="traslado_sim_solo">Traslado de SIM (Individual)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Tipo de Dispositivo</label>
+                            <input type="text" id="movTipo" readonly placeholder="Se cargará automáticamente..."
+                                style="background-color: #e9ecef;">
+                        </div>
+                        <div class="form-group">
+                            <label>Número de Serie *</label>
+                            <input type="text" id="movSerial" required placeholder="Serial">
+                        </div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Ubicacion Origen*</label>
+                            <input type="text" id="ubicacionOrigen" readonly required
+                                placeholder="Se cargará automáticamente..."
+                                style="background-color: #f8f9fa; cursor: not-allowed;">
+                        </div>
+
+                        <div class="form-group" id="containerDestino">
+                            <label id="labelDestino">Ubicacion Destino *</label>
+                            <input type="text" id="ubicacionDestino" list="datalistUbicaciones" required
+                                placeholder="Escriba Código o Nombre...">
+                            <small id="responsableDestinoInfo"
+                                style="color: #7A3A95; display: none; margin-top: 5px; font-weight: 600;">👤 Encargado:
+                                Cargando...</small>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Observaciones</label>
+                            <textarea id="observaciones"
+                                placeholder="Detalles adicionales del movimiento..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>📄 Documento soporte (PDF/Imagen)</label>
+                            <input type="file" id="archivoSoporte" accept=".pdf,image/*">
+                            <small class="hint">
+                                📎 Opcional: Adjunte el respaldo del movimiento
+                            </small>
+                        </div>
+                    </div>
+                    <!-- ================= CAMPOS SIMCARD ================= -->
+                    <div id="simFields"
+                        style="display:none; margin-top:20px; padding:15px; border:2px dashed #7A3A95; border-radius:10px;">
+                        <h3 style="color:#7A3A95; margin-bottom:15px;">📱 Información SIMCARD</h3>
+
+                        <div id="simSelectorCard"
+                            style="padding:10px; background:#f9f0ff; border-radius:8px; margin-bottom:10px;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label id="selectSimLabel" style="color:#7A3A95;">Seleccionar SIM *</label>
+                                <input type="text" id="selectSim" list="datalistSims"
+                                    placeholder="Escriba número o ICCID...">
+                                <datalist id="datalistSims"></datalist>
+                                <input type="hidden" id="idSim">
+                                <input type="hidden" id="iccidSim">
+                                <input type="hidden" id="numeroSim">
+                                <input type="hidden" id="operador">
+                            </div>
+                        </div>
+
+
+                        <!-- SIM a reemplazar (solo cambio_sim) -->
+                        <div id="simACambiarContainer"
+                            style="display:none; margin-top:12px; padding:10px; background:#eef5ff; border-radius:8px;">
+                            <p style="font-weight:600; color:#20608A; margin-bottom:8px;">🔄 ¿Cuál SIM del equipo deseas
+                                reemplazar?</p>
+                            <p style="font-size:13px; color:#555; margin-bottom:10px;">📦 La SIM seleccionada pasará a
+                                estado <strong>Bodega</strong> automáticamente.</p>
+                            <!-- Oculto para compatibilidad con el submit handler -->
+                            <input type="hidden" id="simACambiar">
+                            <div id="simCambio1Fields"
+                                style="padding:10px; background:#ffffff; border-radius:8px; margin-bottom:10px; display:none; border: 1px solid #D2B4DE;">
+                                <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+                                    <input type="radio" name="simACambiarRadio" id="radioCambioSim1" value=""
+                                        style="accent-color:#7A3A95; width:18px; height:18px;">
+                                    <span>
+                                        <strong style="color:#7A3A95;">📱 SIM 1: <span
+                                                id="simCambio1Label">-</span></strong>
+                                    </span>
+                                </label>
+                            </div>
+                            <div id="simCambio2Fields"
+                                style="padding:10px; background:#ffffff; border-radius:8px; display:none; border: 1px solid #AED6F1;">
+                                <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+                                    <input type="radio" name="simACambiarRadio" id="radioCambioSim2" value=""
+                                        style="accent-color:#20608A; width:18px; height:18px;">
+                                    <span>
+                                        <strong style="color:#20608A;">📱 SIM 2: <span
+                                                id="simCambio2Label">-</span></strong>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+
+
+                        <!-- Estado de la SIM al retirar (solo retiro_sim) -->
+                        <div id="simEstadoRetiroContainer"
+                            style="display:none; margin-top:12px; padding:10px; background:#eef5ff; border-radius:8px;">
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label style="color:#20608A;">📋 Nuevo Estado de la SIM *</label>
+                                <select id="nuevoEstadoSim">
+                                    <option value="Bodega">📦 Bodega (almacenada, disponible para reasignar)</option>
+                                    <option value="Baja">🚫 Baja (cancelada con el operador)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Campos por SIM para retiro_total_sim -->
+                        <div id="simTotalRetiroContainer" style="display:none; margin-top:12px;">
+                            <div id="sim1RetiroFields"
+                                style="padding:10px; background:#f9f0ff; border-radius:8px; margin-bottom:10px;">
+                                <strong style="color:#7A3A95;">📱 SIM 1: <span id="sim1NumeroLabel">-</span></strong>
+                                <div class="grid-2" style="margin-top:8px;">
+                                    <div class="form-group">
+                                        <label>Ubicación destino SIM 1 *</label>
+                                        <input type="text" id="sim1UbicacionDestino" list="datalistUbicaciones"
+                                            placeholder="Busque por código o nombre...">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nuevo estado SIM 1 *</label>
+                                        <select id="sim1NuevoEstado">
+                                            <option value="Bodega">📦 Bodega</option>
+                                            <option value="Baja">🚫 Baja</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="sim2RetiroFields"
+                                style="padding:10px; background:#eef5ff; border-radius:8px; display:none;">
+                                <strong style="color:#20608A;">📱 SIM 2: <span id="sim2NumeroLabel">-</span></strong>
+                                <div class="grid-2" style="margin-top:8px;">
+                                    <div class="form-group">
+                                        <label>Ubicación destino SIM 2 *</label>
+                                        <input type="text" id="sim2UbicacionDestino" list="datalistUbicaciones"
+                                            placeholder="Busque por código o nombre...">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Nuevo estado SIM 2 *</label>
+                                        <select id="sim2NuevoEstado">
+                                            <option value="Bodega">📦 Bodega</option>
+                                            <option value="Baja">🚫 Baja</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="simSelectedInfo" style="margin-top: 10px; font-size: 14px; color: #555;"></div>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">📧 Registrar y Enviar Correo</button>
+                </form>
+
+                <div class="loading" id="movementLoading">
+                    <div class="spinner"></div>
+                    <p>Registrando movimiento y enviando correo...</p>
+                </div>
+            </div>
+
+            <!-- Tab SIM Cards -->
+            <div id="simcards" class="tab-content">
+                <h2 style="color: #7A3A95; margin-bottom: 20px;">📱 Inventario SIM Cards</h2>
+
+                <div id="simMessage"></div>
+
+                <div class="grid-2">
+                    <!-- Formulario agregar SIM -->
+                    <div class="card admin-only" style="padding: 20px; border-top: 4px solid #7A3A95;">
+                        <h3 style="margin-bottom: 15px;">Añadir Nueva SIM</h3>
+                        <form id="simForm">
+                            <div class="form-group">
+                                <label>Número Telefónico *</label>
+                                <input type="text" id="addSimNumero" required placeholder="Ej: 3001234567">
+                            </div>
+                            <div class="form-group">
+                                <label>ICCID *</label>
+                                <input type="text" id="addSimIccid" required placeholder="Ej: 89573000...">
+                            </div>
+                            <div class="form-group">
+                                <label>Operador *</label>
+                                <select id="addSimOperador" required>
+                                    <option value="">Seleccione...</option>
+                                    <option value="Claro">Claro</option>
+                                    <option value="Movistar">Movistar</option>
+                                    <option value="Tigo">Tigo</option>
+                                    <option value="Wom">Wom</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Ubicación Inicial *</label>
+                                <input type="text" id="addSimUbicacion" list="datalistUbicaciones" required
+                                    placeholder="Busque por código o nombre...">
+                                <small class="hint">Ej: 1001 BODEGA TI - BOGOTÁ</small>
+                            </div>
+                            <button type="submit" class="btn btn-secondary" style="background-color: #7A3A95;">Guardar
+                                SIM</button>
+                        </form>
+                    </div>
+
+                    <!-- Gráfica de distribución por Estado -->
+                    <div class="card"
+                        style="padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+                        <h3 style="margin-bottom: 15px; text-align: center;">Distribución de Estados</h3>
+                        <div style="width: 100%; max-width: 250px; position: relative;">
+                            <canvas id="simChart"></canvas>
+                        </div>
+                        <div id="simChartLegend" style="margin-top: 15px; width: 100%;"></div>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 30px; color: #555;">Stock Actual</h3>
+                <div class="table-container table-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ICCID</th>
+                                <th>Número</th>
+                                <th>Operador</th>
+                                <th>Estado</th>
+                                <th>Ubicación</th>
+                                <th>Equipo Asignado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="simsTable">
+                            <tr>
+                                <td colspan="6" style="text-align:center;">Cargando SIM cards...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Gráfica de distribución por Operador (Barra, Full Width) -->
+                <div class="card"
+                    style="margin-top: 30px; padding: 25px; border-top: 4px solid #7A3A95; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
+                    <h3 style="margin-bottom: 20px; color: #555; display: flex; align-items: center; gap: 10px;">
+                        📊 Resumen de Stock por Operador
+                    </h3>
+                    <div style="height: 300px; width: 100%;">
+                        <canvas id="operatorChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="loading" id="simLoading">
+                    <div class="spinner"></div>
+                    <p>Procesando SIM Card...</p>
+                </div>
+            </div>
+
+            <!-- Tab Registros -->
+            <div id="registros" class="tab-content">
+                <h2 style="color: #555; margin-bottom: 20px;">📊 Historial de Registros</h2>
+
+                <div class="filter-bar">
+                    <div class="filter-group">
+                        <label>🔍 Búsqueda Global (Placa, Tipo, Marca...)</label>
+                        <input type="text" id="searchInput" placeholder="Escribe para filtrar...">
+                    </div>
+                    <div class="filter-group">
+                        <label>👤 Filtrar por Usuario</label>
+                        <select id="filterUsuario">
+                            <option value="">Todos los usuarios</option>
+                            <!-- Se llena dinámicamente -->
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label> Desde</label>
+                        <input type="date" id="dateStart">
+                    </div>
+                    <div class="filter-group">
+                        <label>📅 Hasta</label>
+                        <input type="date" id="dateEnd">
+                    </div>
+                    <div class="filter-group">
+                        <label>Estado Activo</label>
+                        <select id="filterEstado" style="padding: 8px;">
+                            <option value="">Todos</option>
+                            <option value="asignado">Asignado</option>
+                            <option value="sinAsignar">Sin Asignar</option>
+                            <option value="disponible">Disponible</option>
+                            <option value="baja_activo">Baja / Dañado</option>
+                            <option value="reparacion">En Reparación</option>
+                        </select>
+                    </div>
+                    <div class="filter-group" style="flex: 0 0 auto;">
+                        <label>&nbsp;</label>
+                        <button class="btn btn-secondary" onclick="clearFilters()" style="padding: 10px 15px;">🧹
+                            Limpiar</button>
+                    </div>
+                    <div class="filter-group" style="flex: 0 0 auto;">
+                        <label>&nbsp;</label>
+                        <button class="btn btn-init" onclick="loadAllData()" style="padding: 10px 15px;">🔄 Actualizar
+                            Datos</button>
+                    </div>
+                </div> <!-- CIERRE DE FILTER BAR AQUI -->
+
+                <h3 style="color: #E08E1B; margin-top: 10px;">Productos Registrados <small
+                        style="font-size: 12px; color: #777;">(Clic para filtrar movimientos)</small></h3>
+                <div class="table-container table-scroll">
+                    <table id="productsTableElement">
+                        <thead>
+                            <tr>
+                                <th>Placa</th>
+                                <th>Tipo</th>
+                                <th>Marca</th>
+                                <th>Modelo</th>
+                                <th>Serial</th>
+                                <th>Estado</th>
+                                <th>Ubicación</th>
+                                <th title="Línea 1 asignada">SIM 1</th>
+                                <th title="Línea 2 asignada">SIM 2</th>
+                                <th>Fecha Ingreso</th>
+                                <th>Factura</th>
+                            </tr>
+                        </thead>
+                        <tbody id="productsTable">
+                            <tr>
+                                <td colspan="11" style="text-align: center;">Cargando productos...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Botón Cargar Más para Productos -->
+                <div id="btnCargarMasProductosContenedor" style="text-align: center; margin-top: 10px; display: none;">
+                    <button class="btn btn-init" id="btnCargarMasProductos"
+                        style="padding: 10px 20px; font-weight: bold; font-size: 13px;">
+                        ➕ Cargar más equipos
+                    </button>
+                </div>
+
+                <h3 style="color: #E08E1B; margin-top: 30px;">
+                    Movimientos <span id="movementsCountBadge" class="badge badge-nuevo"
+                        style="font-size: 14px;">0</span>
+                    <small id="filterStatus" style="font-size: 12px; color: #777; font-weight: normal;"></small>
+                </h3>
+
+                <div class="table-container table-scroll">
+                    <table id="movementsTableElement">
+                        <thead>
+                            <tr>
+                                <th>Placa</th>
+                                <th>Modelo</th>
+                                <th>Tipo Movimiento</th>
+                                <th>Ubicación Destino</th>
+                                <th>Usuario</th>
+                                <th>Soporte</th>
+                                <th>Fecha</th>
+                                <th>Observaciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="movementsTable">
+                            <tr>
+                                <td colspan="8" style="text-align: center;">Cargando movimientos...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Botón Cargar Más -->
+                <div id="btnCargarMasContenedor" style="text-align: center; margin-top: 20px; display: none;">
+                    <button class="btn btn-init" id="btnCargarMas" style="padding: 10px 25px; font-weight: bold;">
+                        ➕ Cargar más movimientos
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tab Responsables -->
+            <div id="responsables" class="tab-content">
+                <h2 style="color: #555; margin-bottom: 20px;">👤 Gestión de Responsables de Ubicación</h2>
+
+                <div id="responsableMessage"></div>
+
+                <div class="grid-2">
+                    <!-- Sección A: Crear / Editar Responsable -->
+                    <div style="background: #fdfbfd; border: 1px solid #e1bee7; padding: 20px; border-radius: 10px;">
+                        <h3 style="color: #7A3A95; margin-bottom: 15px;">➕ Nuevo Responsable</h3>
+                        <form id="responsablesForm">
+                            <input type="hidden" id="respId" value="">
+                            <div class="form-group">
+                                <label>Nombre Completo *</label>
+                                <input type="text" id="respNombre" required placeholder="Ej: Juan Pérez">
+                            </div>
+                            <div class="form-group">
+                                <label>Teléfono</label>
+                                <input type="text" id="respTelefono" placeholder="Ej: 3001234567">
+                            </div>
+                            <div class="form-group">
+                                <label>Email</label>
+                                <input type="email" id="respEmail" placeholder="juan.perez@macarena.com">
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="background-color: #7A3A95;">💾 Guardar
+                                Responsable</button>
+                            <button type="button" class="btn btn-secondary" onclick="resetRespForm()"
+                                style="margin-left:10px;">Cancelar Edición</button>
+                        </form>
+                    </div>
+
+                    <!-- Sección B: Asignar a Ubicación -->
+                    <div style="background: #f0f8ff; border: 1px solid #cce5ff; padding: 20px; border-radius: 10px;">
+                        <h3 style="color: #1F618D; margin-bottom: 15px;">🔗 Asignar Responsable a Ubicación</h3>
+                        <form id="asignarResponsableForm">
+                            <div class="form-group">
+                                <label>Ubicación *</label>
+                                <input type="text" id="asigUbicacion" list="datalistUbicacionesResponsables" required
+                                    placeholder="Escriba la ubicación...">
+                                <datalist id="datalistUbicacionesResponsables"></datalist>
+                            </div>
+                            <div class="form-group">
+                                <label>Responsable Actual / Nuevo *</label>
+                                <select id="asigResponsable" required>
+                                    <option value="">Cargando responsables...</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="background-color: #1F618D;">🔄 Asignar
+                                a Ubicación</button>
+                        </form>
+                    </div>
+                </div>
+
+                <hr style="margin: 30px 0; border-top: 1px solid #eee;">
+
+                <!-- Sección C: Reporte / Resumen -->
+                <div class="flex-header"
+                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h3 style="color: #555;">📊 Inventario por Responsable</h3>
+                    <button class="btn btn-secondary" onclick="cargarReporteResponsables()">🔄 Actualizar
+                        Reporte</button>
+                </div>
+
+                <div id="reporteResponsablesLoading" style="text-align:center; padding: 20px; display: none;">
+                    <div class="spinner"></div>
+                    <p>Generando reporte...</p>
+                </div>
+
+                <div class="grid" id="reporteResponsablesContenedor">
+                    <!-- Tarjetas de reporte cargadas dinámicamente -->
+                    <div style="text-align: center; color: #777; width: 100%; padding: 20px;">Haz clic en 'Actualizar
+                        Reporte' para cargar.</div>
+                </div>
+            </div>
+
+        </div> <!-- Fin de div content -->
+    </div> <!-- Fin de div container -->
+
+    <?!= include('Scripts'); ?>
+</body>
+
+</html>
