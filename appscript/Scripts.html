@@ -78,9 +78,15 @@
         const filteredProducts = GLOBAL_PRODUCTS.filter(p => {
             // Filtro de Estado (Si hay uno seleccionado)
             if (estadoFilter) {
-                const pEstado = String(p.estado || '').toLowerCase().trim();
-                const filterEstadoLower = String(estadoFilter).toLowerCase().trim();
-                if (pEstado !== filterEstadoLower) return false;
+                if (estadoFilter === 'En Tránsito') {
+                    // Si el filtro es "En Tránsito", buscamos si el producto tiene movimientos activos en tránsito
+                    const isEnTransito = GLOBAL_MOVEMENTS.some(m => m.placa === p.placa && m.estadoEnvio === 'En Tránsito');
+                    if (!isEnTransito) return false;
+                } else {
+                    const pEstado = String(p.estado || '').toLowerCase().trim();
+                    const filterEstadoLower = String(estadoFilter).toLowerCase().trim();
+                    if (pEstado !== filterEstadoLower) return false;
+                }
             }
 
             // Filtro de Texto también aplica a la tabla productos
@@ -125,6 +131,9 @@
                 if (dateStart && mDate < dateStart) return false;
                 if (dateEnd && mDate > dateEnd) return false;
             }
+
+            // Filtro de Estado para Movimientos (Solo aplicable a "En Tránsito")
+            if (estadoFilter === 'En Tránsito' && m.estadoEnvio !== 'En Tránsito') return false;
 
             return true;
         });
@@ -210,7 +219,7 @@
         }
 
         if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No se encontraron movimientos.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;">No se encontraron movimientos.</td></tr>';
             document.getElementById('btnCargarMasContenedor').style.display = 'none';
             return;
         }
@@ -227,6 +236,9 @@
                 if (!isNaN(f)) fechaStr = f.toLocaleString();
             }
 
+            const isRecibido = m.estadoEnvio === 'Recibido';
+            const bgBadge = isRecibido ? 'background-color: #D4EFDF; color: #1E8449;' : 'background-color: #FDEBD0; color: #D68910;';
+
             tbody.innerHTML += `
               <tr>
                 <td><span class="badge badge-placa">${m.placa || '-'}</span></td>
@@ -238,7 +250,12 @@
                     ${m.archivoSoporteUrl ? `<a href="${m.archivoSoporteUrl}" target="_blank" title="Ver Soporte">📎 Ver</a>` : '-'}
                 </td>
                 <td>${fechaStr}</td>
-                <td style="font-size:12px;">${m.observaciones || '-'}</td>
+                <td style="text-align:center;">
+                    <span class="badge" style="${bgBadge}; min-width: 80px;">${m.estadoEnvio || 'Recibido'}</span>
+                </td>
+                <td style="text-align:center;">
+                    <button class="btn btn-secondary" onclick="openTrackingModal('${m.idMovimiento}')" style="font-size: 11px; padding: 5px 10px;">🗺️ Ruta</button>
+                </td>
               </tr>
             `;
         });
@@ -561,6 +578,7 @@
 
                 // Render inicial
                 renderMovements(GLOBAL_MOVEMENTS);
+                updatePendingAlerts();
             })
             .withFailureHandler(err => {
                 console.error('🔴 Error getMovements', err);
@@ -1567,7 +1585,7 @@
                     ]
                 },
                 options: {
-                    indexAxis: 'x', // Vertical
+                    indexAxis: 'x', // Horizontal
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
@@ -1665,6 +1683,154 @@
         if (pForm) pForm.reset();
         if (mForm) mForm.reset();
         console.log('✅ Sesión cerrada.');
+    }
+
+    // ================= TRACKING Y ACUSE DE RECIBO =================
+
+    function updatePendingAlerts() {
+        const pendingCount = GLOBAL_MOVEMENTS.filter(m => m.estadoEnvio === 'En Tránsito').length;
+        const container = document.getElementById('pendingAlertsContainer');
+        const countSpan = document.getElementById('pendingCount');
+
+        if (container && countSpan) {
+            if (pendingCount > 0) {
+                countSpan.textContent = pendingCount;
+                container.style.display = 'block';
+            } else {
+                container.style.display = 'none';
+            }
+        }
+    }
+
+    function openTrackingModal(idMovimiento) {
+        const mov = GLOBAL_MOVEMENTS.find(m => m.idMovimiento === idMovimiento);
+        if (!mov) return;
+
+        document.getElementById('trackOrigen').textContent = mov.ubicacionOrigen || 'No definida';
+        document.getElementById('trackDestino').textContent = mov.ubicacionDestino || 'No definida';
+        document.getElementById('trackPlaca').textContent = mov.placa || 'N/A';
+        document.getElementById('trackUsuario').textContent = mov.usuario || 'Sistema';
+
+        // CSS Reset
+        document.getElementById('stepDestino').classList.remove('active', 'pending');
+        document.getElementById('line2').classList.remove('line-dashed', 'line-solid');
+
+        const btnAcuse = document.getElementById('btnAcuseRecibo');
+        const acuseStatus = document.getElementById('acuseStatus');
+        const inputGroup = document.getElementById('acuseInputGroup');
+        const inputFirma = document.getElementById('acuseFirmaRecibe');
+        const fileInput = document.getElementById('acuseArchivoSoporte');
+        const actaCont = document.getElementById('trackActaEntregaCont');
+        const actaLink = document.getElementById('trackActaEntregaLink');
+
+        if (mov.archivoRecepcionUrl && actaCont && actaLink) {
+            actaCont.style.display = 'block';
+            actaLink.href = mov.archivoRecepcionUrl;
+        } else if (actaCont) {
+            actaCont.style.display = 'none';
+        }
+
+        if (mov.estadoEnvio === 'Recibido') {
+            document.getElementById('stepDestino').classList.add('active');
+            document.getElementById('line2').classList.add('line-solid');
+            document.getElementById('trackEstadoDestino').textContent = 'Recibido';
+
+            btnAcuse.style.display = 'none';
+            if (inputGroup) inputGroup.style.display = 'none';
+            acuseStatus.innerHTML = `✅ Recibido por <strong>${mov.usuarioRecibe || 'Sistema'}</strong> el ${new Date(mov.fechaRecepcion).toLocaleString()}`;
+        } else {
+            document.getElementById('stepDestino').classList.add('pending');
+            document.getElementById('line2').classList.add('line-dashed');
+            document.getElementById('trackEstadoDestino').textContent = 'Pendiente';
+
+            btnAcuse.style.display = 'inline-block';
+            btnAcuse.dataset.movimiento = idMovimiento;
+            if (inputGroup) inputGroup.style.display = 'block';
+            if (inputFirma) inputFirma.value = CURRENT_USER ? CURRENT_USER.nombre : '';
+            if (fileInput) fileInput.value = ''; // Resetear archivo
+            acuseStatus.textContent = '';
+        }
+
+        document.getElementById('trackingModal').style.display = 'flex';
+    }
+
+    function closeTrackingModal() {
+        document.getElementById('trackingModal').style.display = 'none';
+    }
+
+    function enviarConfirmacionBackend(idMovimiento, usuarioActual, urlSoporte, btn) {
+        google.script.run
+            .withSuccessHandler(function (res) {
+                if (res.success) {
+                    document.getElementById('acuseStatus').innerHTML = `<span style="color:green">✅ ${res.message}</span>`;
+                    btn.style.display = 'none';
+
+                    // Actualizar memoria RAM local
+                    const mov = GLOBAL_MOVEMENTS.find(m => m.idMovimiento === idMovimiento);
+                    if (mov) {
+                        mov.estadoEnvio = 'Recibido';
+                        mov.usuarioRecibe = usuarioActual;
+                        mov.fechaRecepcion = new Date().toISOString();
+                        if (urlSoporte) mov.archivoRecepcionUrl = urlSoporte;
+                    }
+
+                    // Re-render
+                    renderMovements(filteredMovementsCache);
+                    openTrackingModal(idMovimiento);
+                    updatePendingAlerts();
+                } else {
+                    document.getElementById('acuseStatus').innerHTML = `<span style="color:red">❌ ${res.message}</span>`;
+                    btn.innerHTML = '✅ Confirmar Recepción';
+                    btn.disabled = false;
+                }
+            })
+            .withFailureHandler(function (err) {
+                document.getElementById('acuseStatus').innerHTML = `<span style="color:red">❌ Error de conexión</span>`;
+                btn.innerHTML = '✅ Confirmar Recepción';
+                btn.disabled = false;
+            })
+            .confirmarRecepcion(idMovimiento, usuarioActual, urlSoporte);
+    }
+
+    function confirmarAcuse() {
+        const btn = document.getElementById('btnAcuseRecibo');
+        const idMovimiento = btn.dataset.movimiento;
+        if (!idMovimiento) return;
+
+        // Tomar el valor del input, si está vacío usar el CURRENT_USER
+        const inputFirma = document.getElementById('acuseFirmaRecibe');
+        let usuarioActual = inputFirma ? inputFirma.value.trim() : '';
+        if (!usuarioActual) {
+            usuarioActual = CURRENT_USER ? CURRENT_USER.nombre : 'Sistema';
+        }
+
+        const fileInput = document.getElementById('acuseArchivoSoporte');
+        const file = fileInput ? fileInput.files[0] : null;
+
+        btn.innerHTML = '<div class="spinner" style="width:15px;height:15px;display:inline-block;border-color:white;border-top-color:transparent;"></div> ' + (file ? 'Subiendo Acta...' : 'Confirmando...');
+        btn.disabled = true;
+
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const base64Data = e.target.result;
+                google.script.run
+                    .withSuccessHandler(function (uploadResult) {
+                        if (uploadResult.success) {
+                            enviarConfirmacionBackend(idMovimiento, usuarioActual, uploadResult.url, btn);
+                        } else {
+                            enviarConfirmacionBackend(idMovimiento, usuarioActual, null, btn);
+                        }
+                    })
+                    .withFailureHandler(function (err) {
+                        enviarConfirmacionBackend(idMovimiento, usuarioActual, null, btn);
+                    })
+                    .uploadFileToDrive(base64Data, file.name);
+            };
+            reader.readAsDataURL(file);
+        } else {
+            enviarConfirmacionBackend(idMovimiento, usuarioActual, null, btn);
+        }
     }
 
 </script>

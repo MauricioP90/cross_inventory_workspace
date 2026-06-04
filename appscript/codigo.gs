@@ -121,7 +121,10 @@ function initializeSheets() {
         'ID_SIM',
         'Número SIM',
         'Operador',
-        'Archivo Soporte' // NUEVA
+        'Archivo Soporte', // NUEVA
+        'Estado Envío',
+        'Usuario Recibe',
+        'Fecha Recepción'
       ];
 
       movementSheet.getRange(1, 1, 1, movementHeaders.length)
@@ -132,10 +135,22 @@ function initializeSheets() {
 
       movementSheet.setFrozenRows(1);
     } else {
-      // Verificar si falta 'Archivo Soporte'
+      // Verificar si falta 'Archivo Soporte' u otras columnas
       const headers = movementSheet.getRange(1, 1, 1, movementSheet.getLastColumn()).getValues()[0];
       if (headers.indexOf('Archivo Soporte') === -1) {
         movementSheet.getRange(1, movementSheet.getLastColumn() + 1).setValue('Archivo Soporte').setFontWeight('bold');
+      }
+      if (headers.indexOf('Estado Envío') === -1) {
+        movementSheet.getRange(1, movementSheet.getLastColumn() + 1).setValue('Estado Envío').setFontWeight('bold');
+      }
+      if (headers.indexOf('Usuario Recibe') === -1) {
+        movementSheet.getRange(1, movementSheet.getLastColumn() + 1).setValue('Usuario Recibe').setFontWeight('bold');
+      }
+      if (headers.indexOf('Fecha Recepción') === -1) {
+        movementSheet.getRange(1, movementSheet.getLastColumn() + 1).setValue('Fecha Recepción').setFontWeight('bold');
+      }
+      if (headers.indexOf('Archivo Recepción') === -1) {
+        movementSheet.getRange(1, movementSheet.getLastColumn() + 1).setValue('Archivo Recepción').setFontWeight('bold');
       }
     }
 
@@ -769,7 +784,11 @@ function addSimCard(sim) {
         'Ingreso inicial de SIM Card',
         idSim,
         sim.numero,
-        sim.operador
+        sim.operador,
+        '', // Archivo Soporte
+        'Recibido', // Estado Envío
+        'Sistema', // Usuario Recibe
+        new Date() // Fecha Recepción
       ]);
     }
 
@@ -876,7 +895,10 @@ function addProduct(product) {
         '', // ID_SIM
         '', // Número SIM
         '', // Operador
-        product.archivoFacturaUrl || '' // Archivo Soporte
+        product.archivoFacturaUrl || '', // Archivo Soporte
+        'Recibido', // Estado Envío
+        product.usuario || 'Sistema', // Usuario Recibe
+        fechaAlta // Fecha Recepción
       ]);
     }
 
@@ -953,11 +975,16 @@ function getMovements() {
         fecha: row[1] ? new Date(row[1]).toISOString() : null,
         placa: row[2],
         tipoMovimiento: row[3],
+        ubicacionOrigen: row[4],
         ubicacionDestino: row[5], // Ojo: index 5 es destino, 4 es origen
         usuario: row[6],
         observaciones: row[7],
         modelo: modelMap[row[2]] || 'N/A', // Enriquecer con modelo
-        archivoSoporteUrl: row[11] || '' // NUEVA COLUMNA
+        archivoSoporteUrl: row[11] || '', // NUEVA COLUMNA
+        estadoEnvio: row[12] || 'Recibido',
+        usuarioRecibe: row[13] || '',
+        fechaRecepcion: row[14] ? new Date(row[14]).toISOString() : null,
+        archivoRecepcionUrl: row[15] || '' 
       }));
   } catch (error) {
     Logger.log('Error en getMovements: ' + error.toString());
@@ -1035,6 +1062,12 @@ function addMovement(movement) {
     const placaFinal = esTrasladoSolo ? '' : movement.placa;
 
     // Registrar el movimiento en la hoja de movimientos
+    // Un movimiento siempre entra "En Tránsito" a menos que sea un retiro de baja o no requiera confirmación
+    let estadoEnvio = 'En Tránsito';
+    if (['baja_activo', 'retiro_sim', 'retiro_total_sim'].includes(movement.tipoMovimiento)) {
+       estadoEnvio = 'Recibido'; 
+    }
+
     movementSheet.appendRow([
       idMovimiento,
       fecha,
@@ -1047,7 +1080,10 @@ function addMovement(movement) {
       movement.idSim || '',
       movement.numeroSim || '',
       movement.operador || '',
-      movement.archivoSoporteUrl || ''
+      movement.archivoSoporteUrl || '',
+      estadoEnvio,
+      '', // Usuario Recibe
+      ''  // Fecha Recepción
     ]);
 
     let productName = 'Desconocido';
@@ -1310,6 +1346,43 @@ function sendMovementEmail(idMovimiento, movement, productName, fecha) {
   } catch (error) {
     Logger.log('Error al enviar correo: ' + error.toString());
     return false;
+  }
+}
+
+// ================= ACUSE DE RECIBO =================
+function confirmarRecepcion(idMovimiento, usuarioActual, urlSoporte) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(30000); // Bloqueo anti-colisión
+    const ss = SpreadsheetApp.openById(SHEET_ID);
+    const sheet = ss.getSheetByName('movimientos');
+    if (!sheet) return { success: false, message: 'Hoja de movimientos no encontrada.' };
+
+    const data = sheet.getDataRange().getValues();
+    // Buscar la fila por el ID del movimiento (Columna A)
+    for (let i = 1; i < data.length; i++) {
+       if (data[i][0] === idMovimiento) {
+          const colEstadoEnvio = 13;   // Columna M
+          const colUsuarioRecibe = 14; // Columna N
+          const colFechaRecepción = 15; // Columna O
+          const colArchivoRecepcion = 16; // Columna P
+          
+          sheet.getRange(i + 1, colEstadoEnvio).setValue('Recibido');
+          sheet.getRange(i + 1, colUsuarioRecibe).setValue(usuarioActual);
+          sheet.getRange(i + 1, colFechaRecepción).setValue(new Date());
+          
+          if (urlSoporte) {
+             sheet.getRange(i + 1, colArchivoRecepcion).setValue(urlSoporte);
+          }
+          
+          return { success: true, message: 'Acuse de recibo registrado exitosamente.' };
+       }
+    }
+    return { success: false, message: 'Movimiento no encontrado para el acuse de recibo.' };
+  } catch (error) {
+    return { success: false, message: 'Error confirmando recepción: ' + error.toString() };
+  } finally {
+    lock.releaseLock();
   }
 }
 

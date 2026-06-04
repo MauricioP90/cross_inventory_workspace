@@ -61,6 +61,17 @@
         <div class="content">
             <!-- Tab Inicio -->
             <div id="inicio" class="tab-content active">
+
+                <!-- Alerta de Envíos Pendientes -->
+                <div id="pendingAlertsContainer"
+                    style="display: none; background: #FFF3CD; color: #856404; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 5px solid #FFEEBA;">
+                    <strong>⚠️ Atención:</strong> Tienes <span id="pendingCount">0</span> envíos en tránsito dirigidos a
+                    tu ubicación.
+                    <button class="btn btn-secondary"
+                        onclick="document.querySelector('.tab:nth-child(6)').click(); setTimeout(() => { document.getElementById('filterEstado').value = 'En Tránsito'; applyFilters(); }, 300);"
+                        style="margin-left: 10px; padding: 5px 10px; font-size: 12px;">Revisar</button>
+                </div>
+
                 <h3 style="color: #555; margin-bottom: 20px;">Resumen del Sistema</h3>
                 <div class="grid">
                     <div
@@ -470,6 +481,7 @@
                             <option value="disponible">Disponible</option>
                             <option value="baja_activo">Baja / Dañado</option>
                             <option value="reparacion">En Reparación</option>
+                            <option value="En Tránsito">🚚 En Tránsito (Movimientos)</option>
                         </select>
                     </div>
                     <div class="filter-group" style="flex: 0 0 auto;">
@@ -536,7 +548,8 @@
                                 <th>Usuario</th>
                                 <th>Soporte</th>
                                 <th>Fecha</th>
-                                <th>Observaciones</th>
+                                <th>Estado</th>
+                                <th>Acción</th>
                             </tr>
                         </thead>
                         <tbody id="movementsTable">
@@ -631,6 +644,76 @@
             </div>
 
         </div> <!-- Fin de div content -->
+
+        <!-- MODAL DE TRACKING -->
+        <div id="trackingModal" class="modal">
+            <div class="modal-content">
+                <span class="close-btn" onclick="closeTrackingModal()">&times;</span>
+                <h2 style="color: #1F618D; margin-bottom: 20px;">🚚 Ruta del Dispositivo</h2>
+
+                <div class="tracking-container">
+                    <div class="tracking-step active">
+                        <div class="tracking-icon">🏢</div>
+                        <div class="tracking-text">
+                            <strong>Origen</strong>
+                            <p id="trackOrigen" style="margin: 0; font-size: 12px; color: #555;"></p>
+                        </div>
+                    </div>
+
+                    <div class="tracking-line" id="line1"></div>
+
+                    <div class="tracking-step" id="stepEnTransito">
+                        <div class="tracking-icon">🚚</div>
+                        <div class="tracking-text">
+                            <strong>En Tránsito</strong>
+                            <p style="margin: 0; font-size: 12px; color: #555;">Viajando hacia destino</p>
+                        </div>
+                    </div>
+
+                    <div class="tracking-line line-dashed" id="line2"></div>
+
+                    <div class="tracking-step pending" id="stepDestino">
+                        <div class="tracking-icon">🎯</div>
+                        <div class="tracking-text">
+                            <strong id="trackEstadoDestino">Pendiente</strong>
+                            <p id="trackDestino" style="margin: 0; font-size: 12px; color: #555;"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="trackingInfoBox"
+                    style="background: #fdfbfd; padding: 15px; border-radius: 8px; margin-top: 20px; border-left: 4px solid #16A085;">
+                    <p style="margin: 0;"><strong>Placa:</strong> <span id="trackPlaca"></span></p>
+                    <p style="margin: 5px 0 0;"><strong>Responsable del Traslado:</strong> <span
+                            id="trackUsuario"></span></p>
+                    <p id="trackActaEntregaCont" style="margin: 5px 0 0; display: none;"><strong>Prueba de
+                            Entrega:</strong> <a id="trackActaEntregaLink" href="#" target="_blank"
+                            style="color: #E08E1B; font-weight: bold; text-decoration: none;">📎 Ver Documento</a></p>
+                </div>
+
+                <div id="acuseReciboContainer"
+                    style="text-align: center; margin-top: 20px; max-width: 400px; margin-left: auto; margin-right: auto;">
+                    <div id="acuseInputGroup" style="margin-bottom: 15px; text-align: left;">
+                        <label for="acuseFirmaRecibe"
+                            style="font-size: 13px; color: #555; display: block; margin-bottom: 8px;">Persona que Recibe
+                            Físicamente:</label>
+                        <input type="text" id="acuseFirmaRecibe" placeholder="Ej: Juan Pérez"
+                            style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px;">
+
+                        <label for="acuseArchivoSoporte"
+                            style="font-size: 13px; color: #555; display: block; margin-top: 15px; margin-bottom: 8px;">Acta
+                            de Entrega / Guía (Opcional):</label>
+                        <input type="file" id="acuseArchivoSoporte" accept=".pdf,image/*"
+                            style="width: 100%; padding: 10px; border: 1px dashed #E08E1B; border-radius: 6px; background: #fff;">
+                    </div>
+                    <button class="btn btn-primary" id="btnAcuseRecibo" onclick="confirmarAcuse()"
+                        style="padding: 12px 30px; font-size: 16px; width: 100%;">
+                        ✅ Confirmar Recepción
+                    </button>
+                    <p id="acuseStatus" style="font-size: 13px; color: #777; margin-top: 10px;"></p>
+                </div>
+            </div>
+        </div>
     </div> <!-- Fin de div container -->
 
     <?!= include('Scripts'); ?>
