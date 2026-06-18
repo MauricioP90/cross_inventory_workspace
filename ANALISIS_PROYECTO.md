@@ -27,8 +27,8 @@ La carpeta `src/` está organizada meticulosamente siguiendo principios de arqui
 * **Capa de Dominio (`src/domain/`)**:
   - Contiene las entidades puras de negocio (`Activo`, `SIMCard`, `Location`, `Responsible`, `TipoActivo`, `Movement` y `MaintenanceReport`).
   - **`Movement`**: Modela el traslado de activos entre ubicaciones, incluyendo la auditoría de novedades o rechazos y tipos de traslados locales como `INGRESO_MANTENIMIENTO` y `SALIDA_MANTENIMIENTO`.
-  - **`MaintenanceReport`**: Modela el ciclo de vida de una ficha de mantenimiento (con estados `PENDIENTE_DIAGNOSTICO`, `EN_PROCESO`, `ESCALADO_PROVEEDOR` y `CERRADO`).
-  - Define reglas de validación en los constructores de dominio para prevenir estados de datos inconsistentes.
+  - **`MaintenanceReport`**: Modela el ciclo de vida de una ficha de mantenimiento (con estados `PENDIENTE_DIAGNOSTICO`, `EN_PROCESO`, `REQUIERE_AUTORIZACION`, `ENVIADO_PROVEEDOR` y `CERRADO`).
+  - Define reglas de validación en los constructores de dominio para prevenir estados de datos inconsistentes (por ejemplo, obligatoriedad del Técnico Responsable para modalidad `INTERNO` o del Proveedor de Servicio para modalidad `EXTERNO`).
   - Define interfaces de repositorio (`IActivoRepository`, `IMovementRepository`, `IMaintenanceReportRepository`, etc.) para desacoplar el negocio del mecanismo de almacenamiento.
 
 * **Capa de Aplicación (`src/application/`)**:
@@ -39,9 +39,9 @@ La carpeta `src/` está organizada meticulosamente siguiendo principios de arqui
 * **Capa de Infraestructura (`src/infrastructure/`)**:
   - Implementa los Repositorios de almacenamiento concretos utilizando TypeORM.
   - Contiene los modelos físicos de base de datos (`entities/`) decorados para el mapeo a PostgreSQL.
-  - Contiene los mappers (`mappers/`) para la conversión bidireccional entre el Dominio y la Persistencia (Patrón Data Mapper).
+  - Contiene los mappers (`mappers/`) para la conversión bidireccional entre el Dominio y la Persistencia (Patrón Data Mapper). Soporta de forma estricta los costos evaluados en cero (`0`) tanto para estimaciones como para cobros finales.
   - Gestiona el enrutamiento HTTP Express, controladores de API y middleware de autenticación integrado con Keycloak.
-  - Expone la documentación interactiva en **Swagger** (`swagger-schemas.ts`).
+  - Expone la documentación interactiva en **Swagger** (`swagger-schemas.ts` y anotaciones `@swagger` en controladores).
 
 ---
 
@@ -57,8 +57,8 @@ La interfaz del usuario es una Single Page Application (SPA) moderna, fluida y c
 ### 📂 Módulos de Funcionalidad
 * **Dashboard**: Gráficas e indicadores generales del estado de la flota de activos.
 * **Inventario**: Control detallado de equipos, asignación de responsables e historial.
-* **Movimientos / Traslados**: Sistema para registrar envíos, tránsitos, confirmaciones de recepción y auditoría de rechazos. Incluye tarjetas de detalles con notas de novedades y un resumen superior interactivo en la recepción.
-* **Mantenimiento**: Control de fichas técnicas. Permite registrar diagnósticos iniciales, derivación a proveedores externos y el cierre definitivo. Cuenta con la opción de **Descarte rápido / Sin Fallas** desde la fase de diagnóstico que libera el activo a estado `DISPONIBLE` de forma directa.
+* **Movimientos / Traslados**: Sistema para registrar envíos, tránsitos, confirmaciones de recepción y auditoría de rechazos. Incluye tarjetas de detalles con notas de novedades y un resumen superior interactivo en la recepción. Soporta la generación y descarga en formato PNG de **Códigos QR de autenticación única** (antes "enlace mágico") para facilitar la recepción directa offline o móvil de los traslados.
+* **Mantenimiento**: Control de fichas técnicas. Permite registrar diagnósticos iniciales, derivación a proveedores externos y el cierre definitivo. Cuenta con la opción de **Descarte rápido / Sin Fallas** desde la fase de diagnóstico que libera el activo a estado `DISPONIBLE` de forma directa. La interfaz del historial fue optimizada para mostrar el Técnico/Proveedor asignado de forma compacta debajo de la fecha de creación, maximizando el espacio de pantalla disponible.
 * **Reportes**: Pestaña de auditoría general que despliega una tabla con todo el historial de movimientos de los equipos, incluyendo una columna dedicada de **Notas** para visualizar las justificaciones de traslados y rechazos.
 
 ---
