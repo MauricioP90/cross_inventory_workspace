@@ -132,7 +132,33 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * Montaje de volumen en [docker-compose-keycloak.yml](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/docker-compose-keycloak.yml) (`./themes:/opt/keycloak/themes`) para persistencia en Docker.
 * **Diseño Responsivo (Adaptabilidad Móvil)**:
   * **Keycloak Theme**: Reglas CSS `@media (max-width: 640px)` en [style.css](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/themes/flota-macarena/login/resources/css/style.css) para escalar dinámicamente la tarjeta de login, campos de texto con tamaño anti-zoom en iOS Safari, y botones táctiles optimizados.
-  * **App Layout**: Integración de menú de navegación tipo Drawer deslizable con botón hamburguesa (`md:hidden`) en la barra superior de [layout.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/layout/layout.component.ts) y ajuste de padding responsivo (`p-3 sm:p-6`) para dispositivos móviles y tablets.
+### L. Almacenamiento de Archivos S3-Compatible (MinIO / SeaweedFS / Local)
+* **Backend (`inventory-node`)**:
+  * **Puerto de Dominio ([IFileStorageService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/services/IFileStorageService.ts))**: Mantiene el contrato agnóstico para `uploadBase64()`, `delete()` y `getSignedUrl()`.
+  * **Adaptador S3 ([S3StorageAdapter.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/S3StorageAdapter.ts))**: Implementación con `@aws-sdk/client-s3` compatible con MinIO, SeaweedFS, Cloudflare R2 y AWS S3 real.
+  * **Adaptador Local ([LocalDiskStorageAdapter.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/LocalDiskStorageAdapter.ts))**: Mantiene el soporte de guardado en la carpeta física `/uploads` para pruebas o entornos sin servidor S3.
+  * **Factory de Selección ([StorageAdapterFactory.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/StorageAdapterFactory.ts))**: Alternancia automática del proveedor mediante la variable de entorno `STORAGE_PROVIDER=s3` o `STORAGE_PROVIDER=local`.
+  * **Infraestructura Docker ([docker-compose-keycloak.yml](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/docker-compose-keycloak.yml))**: Integración del contenedor `minio` (`:9000` API S3 / `:9001` Consola Web) y `minio-init` para la creación automática del bucket `inventario-docs`.
+* **Frontend (`inventory-angular`)**:
+  * **Acceso Directo a Factura en Inventario**: Integración de botón badge `📄 Factura` posicionado verticalmente debajo del código de la Placa ([inventory.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/pages/inventory/inventory.component.ts)) para mantener la alineación horizontal limpia de la tabla y abrir directamente la factura en una nueva pestaña.
+  * **Visualización de Soportes en Traslados**: Integración del bloque de *"📎 Soportes Adjuntos"* en las tarjetas de movimientos ([movement-item.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-item/movement-item.component.ts)) con acceso a `🚚 Soporte Envío` y `📦 Soporte Recepción`.
+  * **Centro de Auditoría y Reportes**:
+    * **Pestaña Auditoría de Traslados**: Se agregó la columna **"Soportes"** en la tabla de reportes ([reports.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/reports.component.ts)) mostrando botones directos para `🚚 Envío` y `📦 Recepción`.
+    * **Pestaña Altas e Ingresos**: Se agregó la columna **"Factura Adjunta"** con acceso directo `📄 Factura`.
+    * **Exportación CSV**: Se incluyeron las columnas `'Soporte Envío URL'`, `'Soporte Recepción URL'` y `'URL Factura'` en la generación y descarga dinámica de archivos CSV.
+
+### M. Auditoría Forense de Documentos y Prevención de Fraude (`activo_document_history`)
+* **Backend (`inventory-node`)**:
+  * **Tabla `activo_document_history` ([ActivoDocumentHistoryEntity.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/ActivoDocumentHistoryEntity.ts))**: Registra imborrablemente el historial de cambios en facturas o precios de compra, incluyendo la URL anterior, URL nueva, precio anterior, precio nuevo, usuario de Keycloak, justificación y estampa de tiempo.
+  * **Trazabilidad Automática ([UpdateActivo.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/UpdateActivo.ts))**: Intercepta modificaciones a `facturaUrl` o `precioCompra` y exige una justificación de auditoría obligatoria.
+  * **Persistencia de Documento Soporte en Movimientos ([RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts))**: Mapeo y guardado explícito del campo `documentUrl` enviado en el registro inicial a `evidenceUrl` en PostgreSQL para visibilidad inmediata en tarjetas y reportes.
+  * **Endpoint REST ([ActivoController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts))**: Habilitado `GET /api/activos/:id/audit-history`.
+* **Infraestructura Docker ([docker-compose-keycloak.yml](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/docker-compose-keycloak.yml))**:
+  * Habilitado el versionado automático de objetos en MinIO (`mc version enable myminio/inventario-docs`), asegurando que ningún binario pasado se destruya en el repositorio S3.
+* **Frontend (`inventory-angular`)**:
+  * **Justificación Obligatoria ([add-activo-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts))**: Se despliega un bloque de justificación auditada de color ámbar al detectar modificaciones a la factura o precio en activos existentes.
+  * **Sección de Traza de Auditoría**: Visualización de la línea de tiempo **"📜 Traza de Auditoría de Facturas"** en el cajón de edición, permitiendo revisar y abrir soportes pasados.
+  * **Carga Directa de Archivo en Modal Despachar/Recibir ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Se transformó el campo del modal de despacho/recepción de una caja simple de texto a una caja interactiva de carga de archivos (PDF, PNG, JPG, WEBP, etc.) guardando directamente en MinIO/S3 con opción secundaria de pegar URL si fuera requerido.
 
 ---
 
@@ -141,3 +167,10 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 2. **Clean Architecture**: Las entidades de persistencia no deben usarse directamente en la capa HTTP. Se deben usar los mapeadores (`*Mapper.ts`) para mantener el desacoplamiento con el dominio.
 3. **Control de Estado de Activos**: Mantener la regla de negocio que restringe el cambio de estado del activo si se encuentra en flujo de mantenimiento.
 4. **Reactividad Angular**: Todo componente UI nuevo o editado debe implementarse mediante **Standalone Components** y usar **Signals** en lugar de suscripciones complejas de RxJS siempre que sea posible.
+5. **Sustitución o Migración de ORM / Persistencia**:
+   * Gracias a la Arquitectura Hexagonal, el Dominio depende de interfaces puras en `src/domain/repositories/` (ej: `IActivoRepository`).
+   * Para migrar de **TypeORM** a otro ORM (Prisma, Kysely, Drizzle) o controlador SQL nativo:
+     1. Crear el nuevo directorio del adaptador en `src/infrastructure/persistence/<nuevo_orm>/repositories/`.
+     2. Crear las clases concretas que implementen las interfaces de dominio (`class NuevoOrmActivoRepository implements IActivoRepository`).
+     3. Actualizar la instanciación de dependencias únicamente en los archivos de rutas HTTP (`src/infrastructure/http/routes/*.ts`) o en un archivo contenedor de inyección (`container.ts`).
+     4. **Regla de oro**: Ningún caso de uso (`application/use-cases/`) ni modelo de dominio (`domain/entities/`) debe ser modificado durante la migración de persitencia.
