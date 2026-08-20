@@ -160,6 +160,45 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * **Sección de Traza de Auditoría**: Visualización de la línea de tiempo **"📜 Traza de Auditoría de Facturas"** en el cajón de edición, permitiendo revisar y abrir soportes pasados.
   * **Carga Directa de Archivo en Modal Despachar/Recibir ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Se transformó el campo del modal de despacho/recepción de una caja simple de texto a una caja interactiva de carga de archivos (PDF, PNG, JPG, WEBP, etc.) guardando directamente en MinIO/S3 con opción secundaria de pegar URL si fuera requerido.
 
+### N. Independencia y Separación de 3 Soportes Documentales en Traslados (`document_url`, `evidence_url`, `received_evidence_url`)
+* **Backend (`inventory-node`)**:
+  * **Migración `1782000000000-AddDocumentUrlToMovements.ts`**: Creación de la columna `document_url TEXT NULL` en la tabla `movements`.
+  * **Entidad de Dominio ([Movement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Movement.ts))**: Separación explícita de `documentUrl` (Comodato / Acta inicial al registrar) de `evidenceUrl` (Guía de Envío al despachar) y `receivedEvidenceUrl` (Foto / Acta al recibir).
+  * **Caso de Uso ([RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts))**: Asignación de `documentUrl` en el registro inicial dejando `evidenceUrl` intacto para la fase de despacho.
+* **Frontend (`inventory-angular`)**:
+  * **Tarjeta de Movimiento ([movement-item.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-item/movement-item.component.ts))**: Visualización de los 3 chips de descarga por separado (`📋 Comodato/Acta`, `🚚 Soporte Envío`, `📦 Soporte Recepción`).
+  * **Modal de Despacho ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Muestra el Comodato inicial en modo lectura y solicita la Guía de Despacho en un campo de carga independiente sin sobreescribir el documento previo.
+  * **Centro de Reportes y CSV ([reports.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/reports.component.ts))**: Inclusión del chip `📋 Comodato ↗` y exportador CSV con la columna `'Comodato/Acta URL'`.
+
+### O. Reglas Estrictas de Integridad Logística (Inactivación Cruzada de SIM Cards y Activos)
+* **Regla 1 (SIM Card → Activo)**:
+  * **Backend ([UpdateSIMCard.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/sim-card/UpdateSIMCard.ts) & [SIMCard.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/SIMCard.ts))**: Validación que impide cambiar el estado a `BAJA` / Inactiva si la tarjeta SIM tiene un `activoId` asociado, retornando error descriptivo con la placa del equipo.
+  * **Frontend ([add-sim-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-sim-drawer.component.ts))**: Deshabilitación de la opción `Inactiva (Baja)` y despliegue de alerta en amarillo exigiendo desvincularla del equipo previamente.
+* **Regla 2 (Activo → SIM Cards)**:
+  * **Backend ([UpdateActivo.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/UpdateActivo.ts))**: Validación antes de cambiar el estado a `BAJA` verificando si posee tarjetas SIM asignadas (`activo.simCards`).
+  * **Frontend ([add-activo-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts))**: Bloqueo y aviso al usuario para desvincular las SIM Cards del dispositivo antes de darlo de baja.
+* **Limpieza Diagnóstica de Compilación**:
+  * Resolución de 5 advertencias extendidas de Angular `NG8107` en [add-sim-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-sim-drawer.component.ts) mediante la simplificación de llamadas de encadenamiento opcional dentro del contexto garantizado `@if (simCard)`.
+
+### P. Proyecto Independiente de Pruebas Automatizadas E2E (Playwright)
+* **Proyecto Desacoplado (`/home/tecnologia17/desarrollo/inventory-e2e`)**:
+  * Estructura 100% aislada fuera del workspace de `cross_Inventory` para no alterar el paquete de producción.
+  * Integración con Chromium en modo `headless`, `headed` y `ui`.
+  * **Manejador de Autenticación Reutilizable**: Intercepción de SSO en Keycloak (`testuser` / `123456`).
+  * **Fixtures Reales (`fixtures/`)**: Binarios PDF, PNG y JPG para simular la subida y descarga de archivos en MinIO/S3.
+  * **Motor de Auditoría Global (`global_audit_sweep.spec.ts`)**: Escanéo automatizado de los 8 módulos principales capturando errores de consola JS (`console.error`), excepciones no controladas en Angular (`pageerror`) y errores de red HTTP (`≥ 400`), produciendo el informe autogenerado `AUDIT_REPORT.md` (`8 passed - 33.5s`).
+  * **Pruebas de Integridad de Inactivación (`03_integridad_inactivacion.spec.ts`)**: Cobertura E2E de las reglas de bloqueo cruzado de SIM Cards y Activos (`2 passed - 11.5s`).
+
+### Q. Proveedor de Correos SMTP Corporativo & Selector Contextual Inteligente
+* **Backend (`inventory-node`)**:
+  * **Adaptador SMTP ([NodemailerEmailService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NodemailerEmailService.ts))**: Implementación desacoplada con `nodemailer` compatible con Google Workspace (Gmail SMTP), Office 365 y servidores SMTP internos.
+  * **Plantilla HTML Corporativa**: Diseño responsivo premium con identidad de Flota La Macarena, resumen de ruta, tabla de activos, observaciones, enlaces directos a soportes adjuntos y pie de página institucional.
+  * **Fábrica de Inyección ([EmailServiceFactory.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/EmailServiceFactory.ts))**: Alternancia dinámica vía `EMAIL_PROVIDER=smtp | console`.
+* **Frontend (`inventory-angular`)**:
+  * **Filtro Contextual por Sedes ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Muestra únicamente los responsables de la sede origen y destino para evitar ruido cognitivo.
+  * **Preselección Inteligente (Zero-click)**: Marca automáticamente al responsable receptor seleccionado con badge `✓ Receptor` y al custodio actual con `👤 Custodio Origen`.
+  * **Controles Rápidos**: Botón toggle para alternar entre ver solo las sedes involucradas o todos los responsables de la empresa.
+
 ---
 
 ## 🎯 3. Lineamientos y Convenciones para Futuros Cambios

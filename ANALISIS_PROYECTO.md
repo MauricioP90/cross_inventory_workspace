@@ -90,8 +90,9 @@ El archivo `schema_pgmodeler.sql` y las entidades de persistencia de TypeORM def
 * **`locations`**: Sedes y ubicaciones físicas del sistema con su código, dirección y estado (activa/inactiva).
 * **`activos`**: Tabla central del inventario que guarda placa única, marca, modelo, serial único, estado operacional (`OPERACION`, `DISPONIBLE`, `MANTENIMIENTO`, `BAJA`), fecha de ingreso y claves foráneas a `locations` (`location_id`) y `responsables` (`responsible_id`).
 * **`sim_cards`**: Tarjetas SIM del sistema asociadas opcionalmente a un activo (`activoId`), con número de línea, ICCID y operador de telefonía.
-* **`movements`**: Bitácora de traslados con `type` (ej: `TRASLADO`, `INGRESO_MANTENIMIENTO`, `SALIDA_MANTENIMIENTO`, `RETORNO_POR_RECHAZO`), sedes de origen y destino, responsable, lista de activos asociados y notas del envío o rechazo.
+* **`movements`**: Bitácora de traslados con `type` (ej: `TRASLADO`, `INGRESO_MANTENIMIENTO`, `SALIDA_MANTENIMIENTO`, `RETORNO_POR_RECHAZO`), sedes de origen y destino, responsable, lista de activos asociados, notas y **3 soportes documentales independientes** (`document_url` para Comodato/Acta inicial, `evidence_url` para Guía de Despacho y `received_evidence_url` para Soporte de Recepción).
 * **`maintenance_reports`**: Fichas técnicas asociadas a un activo con su modalidad, tipo, estado actual, diagnóstico inicial, acciones realizadas, repuestos usados, costos asociados y bitácora de fechas (apertura, diagnóstico, escalación, cierre).
+* **`activo_document_history`**: Tabla de auditoría forense inmutable que registra las modificaciones a facturas y precios de compra de los activos, guardando el valor anterior, el valor nuevo, usuario de Keycloak y justificación obligatoria.
 
 ---
 
@@ -123,3 +124,19 @@ El archivo `schema_pgmodeler.sql` y las entidades de persistencia de TypeORM def
    pnpm start
    ```
    La aplicación estará expuesta en [http://localhost:4200](http://localhost:4200).
+
+---
+
+## 🧪 7. Marco de Pruebas Automatizadas E2E (Playwright)
+
+El ecosistema cuenta con un proyecto de automatización **End-to-End (E2E)** completamente independiente ubicado en `/home/tecnologia17/desarrollo/inventory-e2e`:
+
+* **Arquitectura Desacoplada**: No contamina las dependencias del código de producción de Angular ni de Node.
+* **Autenticación Integrada con Keycloak**: Simula el inicio de sesión SSO con credenciales de prueba (`testuser` / `123456`).
+* **Audit & Bug Sweep Engine (`global_audit_sweep.spec.ts`)**: Escanéa automáticamente los 8 módulos principales del sistema escuchando errores de consola JS (`console.error`), excepciones de Angular (`pageerror`) y respuestas fallidas de API (`HTTP ≥ 400`), generando el informe autogenerado `AUDIT_REPORT.md`.
+* **Pruebas de Integridad Cruzada (`03_integridad_inactivacion.spec.ts`)**: Valida que el sistema bloquee la inactivación de SIM Cards vinculadas a equipos o de Activos que tengan tarjetas SIM asociadas.
+* **Comandos de Ejecución**:
+  - Pruebas en consola (Headless): `npm test`
+  - Pruebas visuales en navegador (Headed): `npm run test:headed`
+  - Interfaz interactiva de Playwright: `npm run test:ui`
+  - Reporte web interactivo: `npm run report`
