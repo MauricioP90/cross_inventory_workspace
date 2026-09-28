@@ -189,15 +189,204 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * **Motor de Auditoría Global (`global_audit_sweep.spec.ts`)**: Escanéo automatizado de los 8 módulos principales capturando errores de consola JS (`console.error`), excepciones no controladas en Angular (`pageerror`) y errores de red HTTP (`≥ 400`), produciendo el informe autogenerado `AUDIT_REPORT.md` (`8 passed - 33.5s`).
   * **Pruebas de Integridad de Inactivación (`03_integridad_inactivacion.spec.ts`)**: Cobertura E2E de las reglas de bloqueo cruzado de SIM Cards y Activos (`2 passed - 11.5s`).
 
-### Q. Proveedor de Correos SMTP Corporativo & Selector Contextual Inteligente
+### Q. Proveedor de Correos Corporativo (API REST Interna & SMTP), Auditoría Forense & Selector Contextual
 * **Backend (`inventory-node`)**:
-  * **Adaptador SMTP ([NodemailerEmailService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NodemailerEmailService.ts))**: Implementación desacoplada con `nodemailer` compatible con Google Workspace (Gmail SMTP), Office 365 y servidores SMTP internos.
+  * **Adaptador API REST ([HttpApiEmailService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/HttpApiEmailService.ts))**: Integración con el microservicio interno de correo de Flota La Macarena (`http://10.10.20.123:8016/send-mail`) enviando payload JSON estructurado con `concepto`, `uuid`, `to`, `cc`, `bcc`, `subject`, `body` (HTML) y soporte de archivos adjuntos en Base64 con fallback obligatorio `[{ filename: "", mimetype: "", content: "" }]`.
+  * **Auditoría Forense (`notification_uuid`)**: Migración `1782100000000-AddNotificationUuidToMovements.ts` y persistencia en la tabla `movements` del UUID devuelto por la API de correo tras el registro exitoso del movimiento.
+  * **Copias Administrativas Globales**: Soporte en backend (`MAIL_DEFAULT_CC` y `MAIL_DEFAULT_BCC`) para incluir destinatarios clave de TI/Auditoría en copia oculta sin saturar el selector visual del frontend.
+  * **Adaptador SMTP ([NodemailerEmailService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NodemailerEmailService.ts))**: Adaptador SMTP con `nodemailer` preservado como respaldo.
   * **Plantilla HTML Corporativa**: Diseño responsivo premium con identidad de Flota La Macarena, resumen de ruta, tabla de activos, observaciones, enlaces directos a soportes adjuntos y pie de página institucional.
-  * **Fábrica de Inyección ([EmailServiceFactory.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/EmailServiceFactory.ts))**: Alternancia dinámica vía `EMAIL_PROVIDER=smtp | console`.
+  * **Fábrica de Inyección ([EmailServiceFactory.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/EmailServiceFactory.ts))**: Alternancia dinámica vía `EMAIL_PROVIDER=api | smtp | console`.
+### R. Matriz de Notificaciones Automáticas por Tipo de Evento & Notificación de Recepción
+* **Persistencia PostgreSQL (`inventory-node`)**:
+  * Migración `1782200000000-CreateNotificationRecipientsTable.ts` que crea la tabla `notification_recipients` (`id`, `email`, `nombre`, `area`, `tipo_copia`, `is_active`, `created_at`, `updated_at`).
+  * Migración `1782300000000-AddEventosToNotificationRecipients.ts` agregando la columna `eventos text` (array serializado) para suscripción granular por evento.
+* **Catálogo de Eventos del Negocio**:
+  * `DESPACHO_TRASLADO`: Envío o salida de traslado/reasignación.
+  * `RECEPCION_TRASLADO`: Confirmación de entrega física en destino con acta/firma digital.
+  * `BAJA_ACTIVO`: Baja definitiva de activos (Contabilidad y Activos Fijos).
+  * `HURTO_PERDIDA`: Reporte de hurto/pérdida con denuncio legal obligatorio (Restringido a rol `ADMIN`, notifica a Jurídica y Seguridad).
+  * `MANTENIMIENTO`: Ingreso o salida técnica de taller.
+  * `TODOS`: Suscripción global para buzones de Auditoría / Control Interno.
+* **Notificación de Recepción y Cierre ([ReceiveMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveMovement.ts))**:
+  * Al completar la recepción física en destino, se despacha automáticamente el correo de confirmación de entrega con sello verde, detalle de custodias y el soporte digital firmado adjunto en Base64 a los buzones suscritos a `RECEPCION_TRASLADO`.
+* **Flujo Transaccional de Hurto / Pérdida (`HURTO_PERDIDA`)**:
+  * **Seguridad y Acceso**: Restringido exclusivamente al rol `ADMIN` en la interfaz (`movements.component.ts`) y validado en el caso de uso (`RegisterMovement.ts`).
+  * **Reglas de Negocio**:
+    1. Exige obligatoriamente el soporte de denuncio policial (Fiscalía / Policía Nacional) cargado a MinIO/S3.
+    2. Cambia automáticamente el estado del activo a `BAJA` (inactivado de forma permanente).
+    3. Cierra de forma inmediata el movimiento con estado `RECEIVED` en la misma sede del custodio.
+    4. Despacha notificación automática con asunto `🚨 [Seguridad/Inventario] Reporte de Hurto / Pérdida` y el denuncio adjunto a todos los buzones suscritos a `HURTO_PERDIDA`.
+* **Frontend Angular (`/catalogs` y `/movements`)**:
+  * [catalogs.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/pages/catalogs/catalogs.component.ts) actualizado con:
+    - Selector interactivo de chips/checkboxes para eventos con descripciones claras.
+    - Columna de eventos suscritos con badges codificados por color.
+    - Búsqueda en vivo por nombre, correo, área o tipo de evento.
+  * [movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts) actualizado con:
+    - Opción `🚨 Reporte de Hurto / Pérdida` disponible solo para administradores.
+    - Banner de advertencia legal rojo y bloqueo de campos irrelevantes de traslado.
+    - Validación de adjunto de denuncio antes del envío.
+
+### S. Control de Acceso basado en Roles (RBAC con Keycloak) & Arquitectura Zero-Trust
 * **Frontend (`inventory-angular`)**:
-  * **Filtro Contextual por Sedes ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Muestra únicamente los responsables de la sede origen y destino para evitar ruido cognitivo.
-  * **Preselección Inteligente (Zero-click)**: Marca automáticamente al responsable receptor seleccionado con badge `✓ Receptor` y al custodio actual con `👤 Custodio Origen`.
-  * **Controles Rápidos**: Botón toggle para alternar entre ver solo las sedes involucradas o todos los responsables de la empresa.
+  * **Servicio Centralizado de Roles (`RoleService`)**:
+    * Lectura directa y reactiva de los roles del token JWT de Keycloak (`realm_access.roles`) con señales computadas (`isAdmin`, `isCoordinador`, `isTecnico`, `isConsultor`, `hasAnyRole`).
+    * Asignación dinámica de etiquetas legibles y esquemas de color por rol (`admin` = Rose/Rojo, `coordinador` = Ámbar, `tecnico` = Índigo, `consultor` = Esmeralda, `Sin Rol` = Slate/Gris).
+  * **Visibilidad Condicional de Módulos (`SidebarComponent`)**:
+    * Se añadió la propiedad `visible?: () => boolean` a los elementos de navegación.
+    * Módulo `SIM Cards` oculto para usuarios con rol `tecnico`.
+    * Módulo `Mantenimiento` oculto para usuarios con rol `consultor`.
+    * Módulo `Catálogos` restringido exclusivamente al rol `admin`.
+  * **Seguridad Zero-Trust para Cuentas sin Rol Asignado**:
+    * En `SidebarComponent`: Cuando `!roleService.hasAnyRole()`, la lista de navegación retorna vacía y se presenta una tarjeta con candado de advertencia ("Sin acceso - Tu cuenta no tiene ningún rol asignado en Keycloak").
+    * En `LayoutComponent`: Cuando `!roleService.hasAnyRole()`, se bloquea el renderizado de `<router-outlet />` en el contenedor `<main>`, mostrando una vista informativa de "Acceso no autorizado" con los pasos para solicitar roles al administrador.
+
+### T. Desacople y Eliminación Definitiva de la Tabla `roles` en Base de Datos
+* **Base de Datos (`inventory-node`)**:
+  * **Migración `1782400000000-DropRolesTableAndRemoveRoleIdFromResponsables.ts`**:
+    * Eliminación de la clave foránea `FK_3e139c8e888b43ab5ac5d2b94ce` en `responsables`.
+    * Eliminación de la columna `role_id` en `responsables`.
+    * Eliminación definitiva de la tabla `roles` con `DROP TABLE IF EXISTS "roles"`.
+* **Backend (`inventory-node`)**:
+  * **Dominio & Casos de Uso**:
+    * Remoción de la propiedad y validación obligatoria de `role` en la entidad [`Responsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Responsible.ts).
+    * Actualización de [`CreateResponsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/responsible/CreateResponsible.ts) y [`UpdateResponsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/responsible/UpdateResponsible.ts) desacoplándolos de `IRoleRepository`.
+  * **Persistencia TypeORM**:
+    * Desacople en [`ResponsibleEntity.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/ResponsibleEntity.ts) y [`data-source.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/data-source.ts).
+    * Limpieza de relaciones y `leftJoinAndSelect` hacia `role` en los repositorios de Responsables, Activos, SIM Cards y Movimientos.
+    * Eliminación de las rutas obsoletas `/api/responsibles/roles`.
+* **Frontend (`inventory-angular`)**:
+  * **Formulario de Responsable ([add-responsable-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/responsable-drawer/add-responsable-drawer.component.ts))**:
+    * Eliminación del campo y selector de Rol de sistema.
+    * Reorganización visual uniendo **Teléfono** y **Área / Departamento** en una cuadrícula equilibrada de dos columnas.
+  * **Listado de Responsables ([responsables.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/responsables/presentation/pages/responsables/responsables.component.ts))**:
+    * Sustitución del filtro "Cualquier Rol" por **"Cualquier Área"** conectado con `GetAllAreasUseCase`.
+    * Encabezado de columna actualizado a **"Área / Departamento"** con badges codificados por área.
+  * **Módulo de Movimientos ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+    * Limpieza de los selectores de destinatario mostrando `Nombre — Área` sin dependencias de rol.
+
+### U. Protección de Rutas por URL (Route Guards) & Purgado de Código Huérfano de Roles
+* **Route Guards en Frontend (`inventory-angular`)**:
+  * [role-guards.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/auth/guards/role-guards.ts):
+    * `simCardGuard`: Impide el acceso a usuarios con rol `tecnico` a la URL directa `/sim-cards`, redirigiendo automáticamente a `/inventory`.
+    * `maintenanceGuard`: Impide el acceso a usuarios con rol `consultor` a la URL directa `/maintenance`, redirigiendo automáticamente a `/inventory`.
+  * [app.routes.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.routes.ts): Protegidas las rutas `/sim-cards` con `[simCardGuard]` y `/maintenance` con `[maintenanceGuard]`.
+* **Purgado Completo de Código Huérfano de Roles**:
+  * **Backend (`inventory-node`)**:
+    * Eliminados archivos de capas obsoletas: `RoleEntity.ts`, `RoleMapper.ts`, `TypeORMRoleRepository.ts`, `Role.ts`, `IRoleRepository.ts`, y la carpeta `src/application/use-cases/role/`.
+  * **Frontend (`inventory-angular`)**:
+    * Eliminados: `role.model.ts`, `get-all-roles.use-case.ts`, y referencias residuales en `responsable.repository.ts` y `http-responsable.repository.ts`.
+
+### V. Catálogo de Cargos / Puestos Organizacionales (Backend, Frontend & Base de Datos)
+* **Diferenciación Arquitectural Clave**:
+  * **Roles (Keycloak)**: Privilegios de acceso y seguridad dentro de la aplicación (`admin`, `coordinador`, `tecnico`, `consultor`).
+  * **Cargos (PostgreSQL / App)**: Puestos de trabajo de los empleados en la empresa Flota La Macarena (*Auxiliar*, *Analista*, *Coordinador*, *Conductor*, *Técnico*, etc.).
+* **Base de Datos (`inventory-node`)**:
+  * **Migración `1782500000000-CreateCargosTableAndAddCargoIdToResponsables.ts`**:
+    * Creación de tabla `cargos` (`id uuid PRIMARY KEY`, `nombre varchar UNIQUE`, `estado varchar DEFAULT 'ACTIVO'`, timestamps).
+    * Poblado inicial (Seed) con 8 cargos estándar de la compañía.
+    * Alteración de la tabla `responsables` agregando la columna `cargo_id uuid NULL` con restricción de clave foránea `FK_responsables_cargo_id` hacia `cargos(id)` configurada con `ON DELETE SET NULL`.
+* **Backend (`inventory-node`)**:
+  * **Clean Architecture en Módulo de Cargos**:
+    * Dominio: [`Cargo.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Cargo.ts), [`ICargoRepository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/repositories/ICargoRepository.ts).
+    * Casos de uso: `GetAllCargos`, `CreateCargo` (normalización Title Case e insensitive duplicate check), `UpdateCargo`, `ToggleCargoStatus`.
+    * Infraestructura & Persistencia: `CargoEntity`, `CargoMapper`, `TypeORMCargoRepository`, registrado en `data-source.ts`.
+    * API HTTP: `CargoController` y `CargoRoutes` montadas en `/api/cargos` protegidas con JWT.
+  * **Asociación en Responsables**:
+    * Relación `@ManyToOne(() => CargoEntity)` en `ResponsibleEntity`.
+    * Soporte para `cargo` en `Responsible` (dominio), `ResponsibleMapper` (persistencia con soporte para nulidad), y casos de uso `CreateResponsible` y `UpdateResponsible`.
+    * Consultas de repositorio actualizadas para cargar la relación `cargo` vía `leftJoinAndSelect`.
+* **Frontend (`inventory-angular`)**:
+  * **Capa de Dominio & Casos de Uso**:
+    * `Cargo`, `CargoRepository`, `HttpCargoRepository`, `GetAllCargosUseCase`, `CreateCargoUseCase`, `UpdateCargoUseCase`, `ToggleCargoStatusUseCase`.
+  * **Módulo de Catálogos ([catalogs.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/pages/catalogs/catalogs.component.ts))**:
+    * Tercera pestaña interactiva `"Cargos / Puestos"` con conteo reactivo de registros.
+    * Formulario inline de alta de cargos con normalización a Title Case.
+    * Tabla con edición inline de nombres, buscador reactivo en vivo, switches de estado Activo/Inactivo y paginación.
+  * **Drawer de Responsable ([add-responsable-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/responsable-drawer/add-responsable-drawer.component.ts))**:
+    * Selector desplegable de Cargo enlazado al formulario reactivo (`cargo`).
+    * Filtro reactivo que muestra solo cargos con estado `ACTIVO`.
+    * Soporte para selección, edición y limpieza de cargo.
+  * **Listado de Responsables ([responsables.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/responsables/presentation/pages/responsables/responsables.component.ts))**:
+    * Encabezado de columna actualizado a **"Área / Cargo"**.
+    * Despliegue de badge estilizado para el área y badge con icono para el cargo asignado.
+    * Búsqueda en tiempo real habilitada para filtrar también por nombre de cargo.
+
+### W. Patrón de Búsqueda Unificada (Unified Search Pattern) en Módulo de Activos
+* **Estrategia Arquitectónica de Cero Disrupción ("Expand and Contract")**:
+  * Para prevenir la proliferación excesiva de endpoints redundantes y optimizar la forma en que se realizan las consultas, se unificó la búsqueda y filtrado de activos en un único endpoint enriquecido: `GET /api/activos`.
+  * **Retrocompatibilidad Absoluta (Cero "Corte de Cables")**:
+    * Si se invoca `GET /api/activos` sin parámetros en la query string, el backend conserva el comportamiento heredado retornando el arreglo plano `Activo[]`, garantizando que módulos como Responsables, Reportes y Movimientos continúen operando con total normalidad.
+    * Si se invoca `GET /api/activos` con al menos un parámetro de búsqueda (`search`, `tipoActivoId`, `locationId`, `responsibleId`, `estado`, `page`, `limit`), el backend ejecuta la consulta server-side en PostgreSQL y retorna la estructura paginada `{ data: Activo[], total, page, limit, totalPages }`.
+* **Backend (`inventory-node`)**:
+  * **Capa de Dominio**:
+    * Contratos `SearchActivosQuery` y `SearchActivosResult` en [SearchActivosQuery.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/repositories/SearchActivosQuery.ts).
+    * Extensión de la interfaz de dominio [IActivoRepository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/repositories/IActivoRepository.ts) con el método `search(query: SearchActivosQuery): Promise<SearchActivosResult>`.
+    * Nuevo caso de uso [SearchActivos.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/SearchActivos.ts).
+  * **Persistencia TypeORM**:
+    * Implementación en [TypeORMActivoRepository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMActivoRepository.ts) usando `createQueryBuilder`, con `ILIKE` en placa, serial, marca y modelo, filtros exactos por tipo, sede, custodio y estado, ordenación cronológica descendente y paginación con `skip()`, `take()` y `getManyAndCount()`.
+  * **Controlador HTTP y Swagger OpenAPI**:
+    * [ActivoController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts) actualizado con el método `getAll()` unificado.
+    * Documentación exhaustiva en Swagger OpenAPI con todos los query parameters y esquemas de respuesta `oneOf` (plano vs paginado).
+* **Frontend (`inventory-angular`)**:
+  * **Dominio & Casos de Uso**:
+    * Modelos `SearchActivosFilters` y `SearchActivosResponse` en [activo.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/models/activo.model.ts).
+    * Repositorio abstracto [activo.repository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/repositories/activo.repository.ts) y adaptador [http-activo.repository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/infrastructure/adapters/http-activo.repository.ts) con soporte para `HttpParams`.
+    * Nuevo caso de uso [search-activos.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/application/use-cases/search-activos.use-case.ts).
+  * **Vista de Inventario ([inventory.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/pages/inventory/inventory.component.ts))**:
+    * Búsqueda y paginación conectadas directamente al servidor PostgreSQL.
+    * Búsqueda en texto con debounce reactivo de 300 ms (`Subject`, `debounceTime`, `distinctUntilChanged`) para optimizar el tráfico de red.
+    * Reinicio automático de la paginación a la página 1 ante cambios de filtros o tamaño de página.
+    * Conexión fluida con los contadores de paginación (`totalActivos`, `startIndex`, `endIndex`, `totalPages`).
+
+### X. Nuevo Perfil de Acceso: Auxiliar de Inventario (`AUXILIAR_INVENTARIO`)
+* **Propósito Operativo**:
+  * Perfil diseñado específicamente para la logística de traslados y custodia de activos, otorgando acceso completo al registro y confirmación de movimientos y a la administración de responsables, pero protegiendo el inventario base en modo de solo consulta.
+* **Frontend (`inventory-angular`)**:
+  * **Servicio de Roles ([role.service.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/auth/services/role.service.ts))**:
+    * Soporte para el rol `auxiliar_inventario` / `AUXILIAR_INVENTARIO` en Keycloak.
+    * Identidad visual: Etiqueta **"Auxiliar de Inventario"** con avatar y badge en color **Púrpura / Violeta** (`bg-purple-600`).
+    * Permisos:
+      * `canRegisterMovement`: Habilitado para registro y flujo operativo de traslados (excluyendo Hurto/Pérdida reservado a `admin`).
+      * `canManageResponsables`: Habilitado para crear y editar colaboradores, áreas y cargos.
+      * `canCreateActivo`, `canEditActivo`, `canDeleteActivo`: Deshabilitados (solo consulta).
+      * `canManageLocations`: Deshabilitado (solo consulta).
+      * `canRegisterMaintenance`: Deshabilitado.
+      * `canAccessCatalogs`: Deshabilitado.
+  * **Menú Lateral ([sidebar.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/sidebar/sidebar.component.ts))**:
+    * Visible: Dashboard, Activos, Ubicaciones, Movimientos, SIM Cards, Responsables y Reportes.
+    * Oculto: Mantenimiento y Catálogos.
+  * **Route Guards ([role-guards.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/auth/guards/role-guards.ts))**:
+    * Bloqueo por URL hacia `/maintenance` para usuarios con rol `auxiliar_inventario`.
+  * **Layout ([layout.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/layout/layout.component.ts))**:
+    * Actualizado el mensaje de advertencia para cuentas sin rol reconociendo `auxiliar_inventario`.
+
+### Y. Actualización de Favicon e Identidad de Navegador (Favicon FLM)
+* **Frontend (`inventory-angular`)**:
+  * Sustitución del icono predeterminado de Angular por el favicon oficial de Flota La Macarena ([favico_flm.png](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/assets/favico_flm.png)).
+  * Sincronización en la carpeta estática `public/` (`public/favico_flm.png`, `public/favicon.png` y reemplazo de `public/favicon.ico`).
+  * [index.html](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/index.html) actualizado con enlaces de icono `<link rel="icon" type="image/png" href="favico_flm.png" />` e icono alternativo para máxima compatibilidad cross-browser, además del título limpio `Flota La Macarena · Sistema de Inventario`.
+
+### Z. Remediación de Seguridad, QA y Preparación para Producción (Production Readiness)
+* **Frontend (`inventory-angular`)**:
+  * **Entorno de Producción ([environment.prod.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/environments/environment.prod.ts))**: Creación de configuración productiva con resolución dinámica de host (`window.location.hostname` y protocolo), garantizando compatibilidad tanto en despliegues con Nginx/Reverse Proxy (vía `/api`) como en servidores con puertos directos.
+  * **Reemplazo de Archivos ([angular.json](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/angular.json))**: Configurado `fileReplacements` en la configuración `production` para sustituir automáticamente `environment.ts` por `environment.prod.ts` al compilar el bundle final.
+* **Backend (`inventory-node`)**:
+  * **CORS y Red Dinámica ([index.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/index.ts))**:
+    * Soporte para `process.env.CORS_ORIGIN` admitiendo múltiples orígenes separados por coma (ej. `http://localhost:4200,https://inventario.flotalamacarena.com`) o comodín.
+    * Soporte para puerto dinámico `process.env.PORT || 3000`.
+    * Advertencia de seguridad en consola si `SESSION_SECRET` se encuentra en su valor por defecto en entornos de producción.
+  * **Persistencia TypeORM & PostgreSQL ([data-source.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/data-source.ts))**:
+    * **Confirmación de Motor**: Se ratifica a **PostgreSQL** como motor de base de datos definitivo para producción, aprovechando la indexación nativa de UUIDs (16 bytes), soporte nativo de extensiones y las 22 migraciones activas sin necesidad de refactorización ni riesgos de dialecto SQL.
+    * Carga de `.env` vía `dotenv.config()`.
+    * Parametrización dinámica con variables de entorno (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_LOGGING`) conservando fallbacks locales seguros para desarrollo.
+    * Creación de la plantilla documentada [inventory-node/.env.example](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env.example) para despliegues productivos.
+    * Desactivación automática del logging SQL en producción (`logging: false`) para evitar saturación de I/O y exposición de datos en consola.
+    * Configuración de rutas de migraciones para código compilado en `dist/` en producción.
+  * **Validación SSL ([NominatimGeocodingService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NominatimGeocodingService.ts))**:
+    * Eliminado el bypass incondicional de certificados SSL (`NODE_TLS_REJECT_UNAUTHORIZED = '0'`), condicionándolo exclusivamente a `ALLOW_INSECURE_TLS === 'true'`.
+  * **Automatización de Build ([package.json](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/package.json))**:
+    * Añadido el script oficial `"build": "tsc"` para integración continua y contenedores Docker.
 
 ---
 
