@@ -8,11 +8,12 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 ---
 
 ## 📡 1. Estado Actual de la Infraestructura
-* **Base de Datos & Autenticación (Docker)**:
+* **Base de Datos, Autenticación & Storage S3 (Docker)**:
   * Contenedor `inventario-postgres` (PostgreSQL en el puerto `5433` local) -> **Activo**.
-  * Contenedor `keycloak` (Keycloak en el puerto `8180` local) -> **Activo**.
+  * Contenedor `keycloak` (Keycloak en el puerto `8180` local con tema `flota-macarena`) -> **Activo**.
+  * Contenedor `minio` (MinIO S3 en el puerto `9000` API / `9001` Consola Web, bucket `inventario-docs`) -> **Activo**.
 * **Base de Datos (PostgreSQL)**:
-  * 22 migraciones aplicadas correctamente en el orden correspondiente.
+  * 28 migraciones aplicadas correctamente en el orden correspondiente (desde esquema inicial hasta catálogo de `cargos` y desvinculación de roles).
 * **Proyectos Locales**:
   * **Backend (`inventory-node`)**: Compilación exitosa (`tsc --noEmit` sin advertencias).
   * **Frontend (`inventory-angular`)**: Compilación exitosa para producción (`ng build` completado).
@@ -388,7 +389,42 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * **Automatización de Build ([package.json](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/package.json))**:
     * Añadido el script oficial `"build": "tsc"` para integración continua y contenedores Docker.
 
+### AA. Drill-Down Interactivo por Modelo en Dashboard (Tipo → Modelo)
+* **Problema de Negocio**:
+  * La gráfica de "Inventario por tipo" agrupaba los activos solo por tipo (ej. *Smart Pos: 141*), ocultando la distribución por modelo (CS10: 60, CS30: 25, Apollo: 40, Top Wise: 16), información crítica para la gestión de stock en producción.
+* **Backend (`inventory-node`)**:
+  * **Caso de Uso ([GetDashboardSummary.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/GetDashboardSummary.ts))**:
+    * Nuevo campo `modelStacked` en la interfaz `DashboardSummary`: estructura jerárquica `Record<tipo, Record<modelo, { disponible, asignado }>>` que agrupa cada activo por su `tipoActivo.nombre` y luego por su `modelo`.
+    * Cero breaking change: el campo se añade aditivamente sin alterar los datos existentes (`typeStacked`, `typeBaja`, `typeMantenimiento`).
+* **Frontend (`inventory-angular`)**:
+  * **Modelo ([dashboard.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/domain/models/dashboard.model.ts))**:
+    * Extensión de la interfaz `DashboardMetrics` con el campo `modelStacked`.
+  * **Dashboard ([dashboard.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/dashboard.component.ts))**:
+    * **Drill-Down interactivo**: Al hacer clic en una barra de tipo, la gráfica transiciona con animación `slideIn` al desglose por modelo dentro de ese tipo.
+    * **Botón "← Volver a Tipos"**: Badge indigo que regresa a la vista original con animación fluida.
+    * **Señal computada `activeChartData()`**: Alterna entre `deviceTypeStacked()` y `modelDrillDownData()` según el estado del drill-down.
+    * **Señal `drillDownType`**: Controla qué tipo está expandido; `null` indica la vista principal por tipo.
+    * **Tooltips contextuales**: En la vista por tipo muestran el hint *"Clic para ver modelos →"*; en la vista drill-down muestran solo los conteos.
+    * **Ordenamiento**: Los modelos se ordenan descendentemente por total de stock para priorizar los de mayor volumen.
+
+### BB. Explorador Dinámico en Hero Banner y Sincronización de KPIs Operativos (Tipo ➔ Modelo)
+* **Objetivo y Necesidad Operativa**:
+  * Permitir al usuario consultar la salud operativa y distribución por estados (En uso, Disponible, En mantenimiento, Dados de baja, Rechazados, En tránsito) tanto a nivel global como filtrando ágilmente por una categoría tecnológica (Tipo) o por un modelo específico (ej. *CS10, CS30, Apollo*), reflejando estos datos tanto en el banner principal como en las 6 tarjetas de KPIs operativas.
+* **Backend (`inventory-node`)**:
+  * **Caso de Uso ([GetDashboardSummary.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/GetDashboardSummary.ts))**:
+    * Agregada la interfaz `StateDistribution` con el desglose de los 6 estados.
+    * Incorporados los campos `stateDistributionByType` y `stateDistributionByModel` a `DashboardSummary`, procesados en una sola pasada $O(N)$ sobre los activos para máxima eficiencia en memoria.
+* **Frontend (`inventory-angular`)**:
+  * **Modelo ([dashboard.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/domain/models/dashboard.model.ts))**:
+    * Exportada la interfaz `StateDistribution` e integrados los campos a `DashboardMetrics`.
+  * **Dashboard ([dashboard.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/dashboard.component.ts))**:
+    * **Filtros en cascada en Banner Hero**: Controles estilizados con temática oscura/glassmorphism para seleccionar Tipo y Modelo, con botón píldora para restablecer a Global.
+    * **Banner Reactivo**: El total numérico, la gráfica de dona SVG y la tabla de desglose por estados se adaptan en 0 ms de latencia gracias a Signals (`activeBannerDistribution`, `bannerStatesLegend`).
+    * **Sincronización Total de KPIs**: Las 6 tarjetas inferiores (Tasa de Utilización con gráfico radial, Disponibles, En Mantenimiento, Dados de Baja, Rechazado/Novedad, En Tránsito) computan dinámicamente sus valores y textos descriptivos contextuales según el filtro activo.
+
 ---
+
+
 
 ## 🎯 3. Lineamientos y Convenciones para Futuros Cambios
 1. **Exclusión de Google Apps Script**: Cualquier cambio funcional o de persistencia se realiza exclusivamente sobre PostgreSQL y las APIs de Node/Angular.
