@@ -422,7 +422,55 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
     * **Banner Reactivo**: El total numérico, la gráfica de dona SVG y la tabla de desglose por estados se adaptan en 0 ms de latencia gracias a Signals (`activeBannerDistribution`, `bannerStatesLegend`).
     * **Sincronización Total de KPIs**: Las 6 tarjetas inferiores (Tasa de Utilización con gráfico radial, Disponibles, En Mantenimiento, Dados de Baja, Rechazado/Novedad, En Tránsito) computan dinámicamente sus valores y textos descriptivos contextuales según el filtro activo.
 
+### CC. Filtro y Visualización por Tipo de Ubicación (Oficina, Bodega, Regional, Proveedor)
+* **Objetivo**:
+  * Permitir filtrar y agrupar las ubicaciones por su tipo desde la barra de filtros de la lista de ubicaciones, facilitando la distinción entre oficinas administrativas/agencias, bodegas de stock y otros puntos físicos.
+* **Backend (`inventory-node`)**:
+  * **Entidad de Dominio ([Location.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Location.ts))**:
+    * Garantizada la serialización consistente del atributo `tipo` en el método `toJSON()`, asegurando que el frontend reciba siempre la clasificación sin depender de valores por defecto en memoria.
+* **Frontend (`inventory-angular`)**:
+  * **Componente ([locations-list.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/locations/presentation/pages/locations-list/locations-list.component.ts))**:
+    * **Filtro reactivo**: Añadida la señal `typeFilter` y el selector en la barra superior junto al buscador y filtro de estado.
+    * **Columna "Tipo" en la tabla**: Nueva columna con badges estilizados por categoría.
+    * **Reinicio automático de paginación**: El `effect()` de paginación reacciona a cambios en `typeFilter()` restableciendo a la página 1.
+    * **Colspan dinámico**: Ajustado el `colspan` de las filas expandibles para adaptarse a la nueva columna sin desalinear la estructura.
+
+### DD. Rediseño y Alineación del Modelo Operativo de Sedes / Oficinas
+* **Contexto y Necesidad de Negocio**:
+  * Las categorías genéricas previas no reflejaban la operación real de la empresa:
+    * Las bodegas registradas no eran almacenes genéricos, sino puntos técnicos de TI donde se reciben equipos comprados y se realiza soporte y mantenimiento (`Calle 127` y `Calle 24`).
+    * Las terminales (Salitre y Villavicencio) y agencias principales operan con las mismas atribuciones que oficinas de la empresa.
+    * Se diferencian claramente las sedes propias de las agencias de contratistas externos y talleres/proveedores.
+  * Se acordó la siguiente taxonomía de negocio:
+    1. **`PUNTO_TI`** (*Punto TI / Soporte* 🛠️)
+    2. **`OFICINA_PROPIA`** (*Oficina Propia* 🏢 - incluye terminales y oficinas directas)
+    3. **`CONTRATISTA`** (*Agencia Contratista* 🤝)
+    4. **`PROVEEDOR`** (*Proveedor Externo* 🏬)
+* **Base de Datos (PostgreSQL)**:
+  * Migradas las 96 sedes existentes:
+    * Las 2 bodegas de TI actualizadas a `PUNTO_TI`.
+    * Las 92 oficinas actualizadas a `OFICINA_PROPIA`.
+    * Proveedores y regionales existentes preservados.
+* **Backend (`inventory-node`)**:
+  * **Entidad de Dominio ([Location.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Location.ts))**:
+    * Actualizado el enum `TipoLocation` con los nuevos valores y valor por defecto `OFICINA_PROPIA`.
+  * **Persistencia TypeORM ([LocationEntity.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/LocationEntity.ts))**:
+    * Columna `@Column({ default: 'OFICINA_PROPIA' })`.
+  * **Casos de Uso ([UpdateActivo.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/UpdateActivo.ts), [RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts), [GetActivoMetadata.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/GetActivoMetadata.ts))**:
+    * Actualizadas las validaciones de mantenimiento, traslados y recepción de compras para validar contra `TipoLocation.PUNTO_TI` y `TipoLocation.PROVEEDOR` (manteniendo retrocompatibilidad con registros `'BODEGA'`).
+* **Frontend (`inventory-angular`)**:
+  * **Modelos ([location.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/locations/domain/models/location.model.ts))**:
+    * Tipo `LocationTipo` con soporte completo de `'PUNTO_TI' | 'OFICINA_PROPIA' | 'CONTRATISTA' | 'PROVEEDOR'`.
+  * **Filtro y Tabla ([locations-list.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/locations/presentation/pages/locations-list/locations-list.component.ts))**:
+    * Selector de tipo con etiqueta por defecto concisa: `🏢 Todas las Sedes`.
+    * Badges estilizados por color: Ámbar para *Punto TI / Soporte*, Azul para *Oficina Propia*, Púrpura para *Agencia Contratista* y Gris para *Proveedor Externo*.
+  * **Drawer de Creación/Edición ([add-location-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/location-drawer/add-location-drawer.component.ts))**:
+    * Opciones actualizadas en el formulario reactivo y valor por defecto `OFICINA_PROPIA`.
+  * **Módulo de Traslados y Movimientos ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+    * Reglas de validación y filtros de destino alineados para permitir movimientos hacia y desde Puntos TI / Soporte en flujos de mantenimiento y traslados.
+
 ---
+
 
 
 
