@@ -469,10 +469,291 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * **Módulo de Traslados y Movimientos ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
     * Reglas de validación y filtros de destino alineados para permitir movimientos hacia y desde Puntos TI / Soporte en flujos de mantenimiento y traslados.
 
+### EE. Arquitectura DDD y Módulo de Actas, Comodatos y Documentos Oficiales de Traslado
+* **Motivación y Necesidad de Negocio**:
+  * Necesidad de formalizar la entrega, comodato y devolución de activos tecnológicos mediante documentos oficiales con respaldo legal, membrete corporativo y firmas de responsabilidad (Elaborado por TI vs Recibido a conformidad).
+  * Control total por parte del usuario: no se impone la generación obligatoria en cada traslado, sino que el usuario decide cuándo generar, visualizar e imprimir el documento.
+* **Capa de Dominio DDD (`src/app/features/movements/domain/`)**:
+  * **Modelos ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts))**:
+    * Definido el tipo `TipoDocumentoOficial` (`ACTA_ENTREGA`, `COMODATO`, `PAZ_Y_SALVO`, `GUIA_REMISION`).
+    * Estructuras formales para partes involucradas, ítems técnicos (con soporte de SIM Cards) y cláusulas legales.
+  * **Plantillas Modulares Centralizadas ([document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts))**:
+    * Diccionario de plantillas desacoplado del código HTML para fácil edición de cláusulas por parte de Jurídica o Calidad sin alterar la interfaz.
+  * **Servicio de Dominio Puro ([DocumentPolicyService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts))**:
+    * Lógica pura de decisión: Si la sede destino es `CONTRATISTA` sugiere `COMODATO`; si es `PROVEEDOR` sugiere `GUIA_REMISION`; si es retorno a `PUNTO_TI` sugiere `PAZ_Y_SALVO`; para sedes propias directas sugiere `ACTA_ENTREGA`.
+    * Generador de consecutivo formal auditado (`TIPO-AÑO-ID6`).
+* **Capa de Aplicación (`src/app/features/movements/application/`)**:
+  * **Caso de Uso ([build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+    * Orquesta los datos del movimiento, la sugerencia de la política de dominio y captura automáticamente los datos de quien elabora (`elaboradoPor`) desde la sesión activa de Keycloak.
+* **Capa de Presentación (`src/app/features/movements/presentation/`)**:
+  * **Componente Modal ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+    * Modal interactivo con previsualización en pantalla completa.
+    * Selector para alternar el tipo de documento o añadir observaciones particulares.
+    * Estilos vectoriales de alta definición optimizados para impresión física o guardado en PDF (`@media print`, tamaño Carta, sin márgenes residuales ni elementos de interfaz).
+  * **Integración en Tarjeta ([movement-item.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-item/movement-item.component.ts), [movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+    * Botón de acción `📄 Acta/Doc` que abre la previsualización bajo demanda.
+* **Pruebas y Automatización E2E**:
+  * Creado script unificado en la raíz ([test-e2e.sh](file:///home/tecnologia17/desarrollo/cross_Inventory/test-e2e.sh)) para ejecutar Playwright en modo silencioso, headed o UI directamente desde el directorio principal.
+  * Verificación automatizada con Playwright: 13 de 13 pruebas aprobadas con 0 hallazgos de consola, 0 excepciones y 0 errores HTTP.
+
+### FF. CICLO DE VIDA DE DOCUMENTOS, DESPACHO Y ANULACIÓN DE MOVIMIENTOS (AUDITORÍA E INTEGRIDAD)
+* **Desacoplamiento y Secuencia Lógica del Soporte (Alternativa 1)**:
+  * **Creación de Movimiento**: Se clarificó la naturaleza del adjunto en el formulario inicial: pasa a ser *"Soporte Externo / Solicitud previa (Opcional)"* (tickets, correos de jefatura o denuncio policial en caso de hurto/pérdida).
+  * **Generación del Acta**: El acta o comodato oficial se genera a partir del movimiento ya registrado en estado `PENDIENTE`. El técnico puede ajustar observaciones y utilizar el motor de impresión con membrete.
+  * **Despacho y Notificación ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts))**: Al realizar la salida física de los equipos, el usuario adjunta el acta firmada o la guía de transporte. El caso de uso actualiza el estado a `EN_TRANSIT`, actualiza los equipos a `EN_TRANSIT` y en este momento exacto dispara la notificación por correo institucional con el enlace del soporte firmado adjunto.
+  * **Registro Inicial Seguro ([RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts))**: Se condicionó el envío de correo para que los traslados en `PENDIENTE` no notifiquen prematuramente sin el documento firmado.
+* **Coexistencia y No Exclusión de Documentos (Comodato vs. Guía de Envío)**:
+  * **Distinción de Dominio**:
+    * **`documentUrl` (Comodato / Acta Oficial)**: Documento legal de custodia y traspaso de responsabilidad firmado por el receptor/contratista.
+    * **`evidenceUrl` (Guía de Envío / Transporte)**: Soporte logístico de transporte (Coordinadora, Servientrega, remesa interna o conductor de Flota La Macarena).
+    * **No son excluyentes**: Un traslado puede y suele tener ambos soportes al mismo tiempo.
+  * **Modal de Despacho Refactorizado**: Se separó en dos bloques independientes de carga y previsualización. El usuario puede adjuntar la Guía de Transporte, el Comodato/Acta firmado, o ambos simultáneamente antes de confirmar el despacho.
+  * **Backend ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts), [Movement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Movement.ts))**: Ahora persiste ambos campos de forma independiente (`evidenceUrl` y `documentUrl`).
+* **Principio de Inmutabilidad y Caso de Uso de Anulación (`CancelMovement`)**:
+  * **Regla de Auditoría**: Los movimientos de inventario son inmutables (libro mayor de trazabilidad). No se permite la edición arbitraria de campos a posteriori.
+  * **Anulación Restringida**: Si el usuario cometió un error de digitación, puede anular el movimiento **únicamente** mientras se encuentre en estado `PENDIENTE`.
+  * **Backend ([CancelMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/CancelMovement.ts), [MovementController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/MovementController.ts))**:
+    * Endpoint `PATCH /api/movements/:id/cancel` protegido con Keycloak.
+    * Exige motivo de anulación obligatorio.
+    * Cambia el estado a `CANCELLED`, registra en notas la traza auditada con autor y fecha, y libera inmediatamente los activos/chips vinculados en su sede original.
+  * **Frontend ([cancel-movement.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/cancel-movement.use-case.ts), [movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+    * Modal de confirmación de anulación con advertencia de auditoría, resumen del movimiento y campo de motivo obligatorio.
+    * Toast informativo tras la anulación exitosa.
+* **Rediseño Ergonómico de Tarjetas ([movement-item.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-item/movement-item.component.ts))**:
+  * Se resolvió el apiñamiento de botones distribuyéndolos en 2 niveles visuales:
+    * **Nivel 1 (Acción Primaria)**: Botón ancho de alta visibilidad para la acción operativa clave del estado (`🚛 Despachar Traslado` en `PENDIENTE`, `📦 Confirmar Recepción` en `EN_TRANSIT`).
+    * **Nivel 2 (Utilidades Secundarias)**: Fila de herramientas compacta con botones `📄 Formato / Acta`, `🗺️ Ruta` y `🚫 Anular` (en rojo suave, visible solo cuando el estado es `PENDIENTE`).
+  * Los badges de estado fueron actualizados, mostrando `🚫 Anulado` con estilos claros de auditoría.
+
+### GG. Navegación Fluida desde KPIs del Dashboard, Filtro de Modelo en Backend e Hipervínculos Contextuales de Estado
+* **Decisión de Diseño y Arquitectura UX (Opción A)**:
+  * En lugar de sobrecargar la vista del Dashboard con tablas mini-desplegables redundantes, se adoptó el patrón de **Navegación Fluida Contextual**:
+    * Las 6 tarjetas de KPI del Dashboard (`Operación`, `Disponibles`, `En Mantenimiento`, `Dados de Baja`, `Rechazado / Novedad`, `En Tránsito`) actúan como enlaces directos (`[routerLink]="['/products']"`) transmitiendo los parámetros de estado, tipo y modelo seleccionados en el banner (`[queryParams]="getKpiQueryParams(...)"`).
+    * Se corrigió la ruta de Activos a `/products` (la ruta `/inventory` redirigía erróneamente al comodín) y se ajustó la ruta comodín global `{ path: '**', redirectTo: '' }` en `app.routes.ts` para evitar expulsiones de sesión innecesarias.
+* **Filtro de Modelo Exacto en Backend (`inventory-node`)**:
+  * Se implementó el filtrado exacto por modelo a nivel de base de datos para garantizar precisión y rendimiento:
+    * **`SearchActivosQuery.ts`**: Campo `modelo?: string`.
+    * **`TypeORMActivoRepository.ts`**: Cláusula `qb.andWhere('LOWER(activo.modelo) = LOWER(:modelo)', { modelo: query.modelo.trim() })`.
+    * **`ActivoController.ts`**: Extracción y saneamiento de `req.query.modelo`.
+    * **`GetDashboardSummary.ts`**: Limpieza de listas pesadas, manteniendo el endpoint de métricas ultra liviano y 100% agregado.
+* **Badges Clicables de Estado en la Tabla de Activos (`inventory.component.ts`)**:
+  * Para maximizar la ergonomía, limpieza visual y no recargar la columna de acciones:
+    * Se eliminaron los iconos de flecha diagonal (`↗`), dejando un diseño de píldora limpio y uniforme. La micro-interacción hover (`hover:scale-105`, `hover:ring-2`, `transition-all` y cursor pointer) proporciona suficiente señal visual de interactividad sin saturar el badge.
+    * **`EN_TRANSITO`**: Badge interactivo que redirige directamente a `/movements?search={placa}&tab=PENDING` (pestaña de traslados pendientes / en tránsito con filtro por placa prellenado).
+    * **`RECHAZADO`**: Badge interactivo que redirige a `/movements?search={placa}&tab=HISTORY` (pestaña de historial donde reposa el traslado cancelado/rechazado con su motivo y trazabilidad).
+    * **`MANTENIMIENTO`**: Badge interactivo que redirige a `/maintenance?search={placa}` (listado de órdenes y fichas técnicas de mantenimiento filtradas por la placa del equipo).
+    * **`DISPONIBLE` / `OPERACION` / `BAJA`**: Badges estáticos tradicionales con colores normativos.
+* **Recepción Reactiva en Módulos de Destino (`inventory-angular`)**:
+  * **`movements.component.ts`**: Inyección de `ActivatedRoute` en `ngOnInit` para preseleccionar la pestaña activa (`activeTab: 'PENDING' | 'HISTORY'`) y autocompletar la señal de búsqueda `searchMovementQuery`.
+  * **`maintenance-list.component.ts`**: Inyección de `ActivatedRoute` en `ngOnInit` para autocompletar el filtro `searchTerm` con la placa del activo.
+  * **`inventory.component.ts`**:
+    * Soporte para `modelo?: string` en `SearchActivosFilters` y en `http-activo.repository.ts`.
+    * Barra contextual de **Chips de Filtros Aplicados** con eliminación unitaria (`✕`), botón *"Limpiar todos"* y enlace *"← Volver al Dashboard"*.
+    * Sincronización bidireccional entre los selectores de la vista y la URL del navegador vía `Router.navigate`.
+
+### HH. Integridad de Movimientos (Bloqueo de Equipos en Tránsito), Operaciones Locales de SIM y Notificación de Stock
+* **Restablecimiento de Activos Huérfanos en BD**:
+  * El activo `1528-003003` (iPad Air en ACACIAS TAXI) fue corregido en base de datos a estado `OPERACION` tras determinarse que todos sus traslados históricos estaban completados (`RECEIVED`).
+* **Reglas de Integridad en Backend (`inventory-node`)**:
+  * **Bloqueo de Múltiples Movimientos Concurrentes ([RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts))**:
+    * Se añadió validación que prohíbe crear movimientos sobre equipos que ya se encuentren en `EN_TRANSITO`.
+    * Se incorporó consulta mediante `findAllByActivoId` para verificar que el activo no tenga un movimiento activo en curso (`status: PENDING` o `status: EN_TRANSIT`). Si ya tiene uno, se rechaza con mensaje informativo que incluye el código del movimiento abierto.
+  * **Protección en Despacho ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts))**:
+    * Las operaciones locales de SIM (`SIM_ASIGNACION`, `SIM_CAMBIO`, `SIM_RETIRO`, `SIM_RETIRO_TOTAL`) no modifican el estado de los equipos a `EN_TRANSIT`, ya que el dispositivo permanece físicamente en la misma oficina/punto.
+  * **Recepción en Dominio ([Activo.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Activo.ts))**:
+    * Se integró el soporte para `TRASLADO_AREA` y tipos locales `SIM_*` dentro de `aplicarRecepcionDeMovimiento` para garantizar que el activo regrese o se mantenga en `OPERACION` (o `DISPONIBLE` si no cuenta con custodio) y nunca quede en estado huérfano.
+* **Ergonomía y Notificación de Stock en Formulario ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+  * **Autocompletado de Sede y Custodio**:
+    * Al seleccionar `SIM_ASIGNACION`, `SIM_CAMBIO`, `SIM_RETIRO` o `SIM_RETIRO_TOTAL`, la sede destino se sincroniza automáticamente con la sede física del equipo y el responsable receptor se precompleta con el custodio actual del activo, eliminando bloqueos indebidos del botón registrar.
+  * **Bloqueo Preventivo en UI**:
+    * En `selectActivo`, si el equipo está en `EN_TRANSITO`, se alerta al usuario y se cancela la selección para evitar frustración antes de enviar.
+  * **Alerta Contextual de Stock de SIMs**:
+    * Si la sede física del equipo no cuenta con SIM Cards en `BODEGA`, se muestra un aviso amigable indicando la falta de disponibilidad y detallando en qué otras sedes del sistema sí hay stock (ej. `PUENTE QUETAME (1) · TERMINAL SALITRE (1)`).
+    * Se añadió el botón de acción rápida *"Solicitar traslado de SIM a esta sede →"*, el cual conmuta inmediatamente a la pestaña de traslado de SIMs (`SIM_TRASLADO`) con la sede del equipo preseleccionada como destino.
+  * **Persistencia Integral de SIMs**:
+    * Se incluyeron los identificadores `simCardIds` en el DTO de registro para trazabilidad del movimiento y se agregaron controladores de error (`error callback`) en las llamadas asíncronas de asignación/retiro de chips para evitar fallos silenciosos.
+
+* **II. Integridad Atómica de Operaciones SIM y Reglas de Negocio en Mantenimiento**:
+  * **Problema Identificado**:
+    * Activos en `MANTENIMIENTO` (como `1528-004545`) ubicados en oficinas no contaban con opciones disponibles en el selector de movimientos (`types = []`).
+    * Las operaciones de SIM en el frontend se ejecutaban en múltiples llamadas HTTP desacopladas (crear movimiento y luego asignar/actualizar SIMs por separado), generando riesgo de inconsistencias y pérdida de trazabilidad en `movement_sim_cards`.
+    * En `SIM_RETIRO` y `SIM_CAMBIO` se presentaba un selector libre de cualquier sede para dejar la SIM retirada, violando el principio de que los eventos locales no mueven elementos geográficamente.
+  * **Reglas de Negocio Implementadas**:
+    1. **Restricción de Mantenimiento**: Durante el estado `MANTENIMIENTO` únicamente se autoriza el retiro de SIM Cards (`SIM_RETIRO`, `SIM_RETIRO_TOTAL`) o el traslado técnico hacia Bodegas TI / Puntos de Soporte (`TRASLADO_REGIONAL`). La asignación (`SIM_ASIGNACION`) y el cambio (`SIM_CAMBIO`) quedan expresamente bloqueados hasta que el equipo finalice su proceso técnico y regrese a `DISPONIBLE` u `OPERACION`. Se implementó un banner informativo explicativo en la interfaz y validación estricta en backend.
+    2. **Persistencia Atómica en Backend**: Todas las operaciones de SIM se integraron dentro del caso de uso [RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts). El backend procesa de forma atómica la asignación, desvinculación, actualización de estados de SIM (`BODEGA`/`BAJA`), actualización de la colección del activo y registro del movimiento con todos sus `simCardIds` asociados.
+    3. **Fijación de Sede de la SIM Retirada**: Toda SIM Card retirada permanece automáticamente en la sede física actual del equipo (`activo.locationId`). Se eliminó el dropdown arbitrario de sedes en el frontend y se sustituyó por una visualización fija y clara de la sede del activo.
+
+* **JJ. Soporte y Visualización de SIM Cards en Formatos Oficiales y Actas de Traslado**:
+  * **Problema Identificado**:
+    * En traslados exclusivos de SIM Cards (`SIM_TRASLADO`, como el movimiento `DEAAD5`), el modal de despacho mostraba correctamente la SIM (`3152825959`), pero al abrir o imprimir el Formato / Acta Oficial (`movement-document-modal.component.ts`), la sección 2 indicaba *"No hay activos tecnológicos asociados directamente a este traslado"*, omitiendo por completo los chips de comunicación trasladados.
+  * **Solución Implementada**:
+    * En [document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts), se creó la interfaz `DocumentSIMCardItem` y se incorporó la propiedad `simCards` al modelo `OfficialDocumentData`.
+    * En [build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts), se integró el mapeo tanto de las SIM Cards vinculadas a los equipos físicos como de las tarjetas SIM directas del movimiento (`movement.simCards`).
+    * En [movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts), se acondicionó la tabla oficial para renderizar la relación detallada de líneas y tarjetas SIM entregadas (Item, Número Celular, ICCID / Serial, Operador y Estado), garantizando que las actas impresas o digitales contengan siempre el inventario exacto de telecomunicaciones trasladado.
+
+* **KK. Suite E2E de Playwright para Validación de Flujos y Reglas de SIM Cards**:
+  * **Objetivo**:
+    * Automatizar la verificación funcional y visual (sin grabación obligatoria de video) de las reglas de negocio de SIM Cards, restricciones de mantenimiento y generación de actas.
+  * **Ubicación de Scripts**:
+    * Suite E2E centralizada: `/home/tecnologia17/desarrollo/inventory-e2e/tests/04_sim_cards_flujo_completo.spec.ts`.
+    * Ejecutor raíz unificado: [test-e2e.sh](file:///home/tecnologia17/desarrollo/cross_Inventory/test-e2e.sh), preparado para aceptar argumentos directos (ej: `./test-e2e.sh tests/04_sim_cards_flujo_completo.spec.ts` o `./test-e2e.sh --headed tests/04_sim_cards_flujo_completo.spec.ts`).
+  * **Casos de Prueba Cubiertos**:
+    1. **Restricción de Activo en Mantenimiento (`1528-004545`)**:
+       * Autenticación SSO en Keycloak (`testuser` / `123456`).
+       * Selección de equipo en mantenimiento y aserción de visibilidad del banner de advertencia institucional (`bg-amber-50`).
+       * Verificación estricta de que las opciones `Asignación de SIM Card` y `Cambio de SIM Card` están excluidas del selector de Tipo de Movimiento.
+    2. **Traslado Individual de SIM Card Disponible (Pestaña SIM)**:
+       * Activación de pestaña `📱 Traslado de SIM Disponible`.
+       * Búsqueda y selección de SIM física en bodega.
+       * Aserción de que el campo `Ubicación Origen SIM` queda bloqueado y predeterminado con la sede actual de la tarjeta SIM, habilitando únicamente la `Ubicación Destino SIM`.
+    3. **Visualización y Contenido en Formato Oficial / Acta (Movimiento `DEAAD5`)**:
+       * Búsqueda del traslado `deaad5` en el panel de envíos.
+       * Apertura del modal institucional `#official-document-sheet`.
+       * Verificación de la tabla oficial *"Relación de Tarjetas SIM Card / Líneas Celulares Entregadas"*.
+       * Aserción de la línea telefónica `3152825959`, operador `MOVISTAR` y serial `8957044000223344555`.
+       * Cierre correcto del modal mediante el botón superior.
+    4. **Regla de Sede Fija para Retiro de SIM Card**:
+       * Validación de que la operación de retiro no altera la ubicación física ni traslada arbitrariamente la sede del activo.
+
+* **LL. Desacoplamiento de Registro vs Despacho en Flujo de Traslados (Regla de Soportes Adjuntos)**:
+  * **Problema Identificado**:
+    * El botón del formulario de creación indicaba *"Registrar y Enviar Correo"*, generando la expectativa errónea de que la notificación oficial por correo saldría de inmediato sin haberse generado aún la guía de transporte de la transportadora ni las firmas físicas del comodato.
+    * Al intentar forzar el envío en el registro, los correos salían incompletos (sin soportes adjuntos) o generaban confusión al usuario cuando el traslado quedaba en estado `PENDING`.
+  * **Solución y Reglas de Negocio Alineadas**:
+    1. **Fase 1: Registro del Traslado (Creación de Orden)**:
+       * El botón principal se actualizó a **`Registrar Traslado`** con icono de guardado.
+       * El bloque de selección de correos clarifica su propósito: *"Destinatarios para la Notificación de Despacho (Se notificará formalmente al confirmar el despacho con los soportes adjuntos)"*.
+       * Al registrar con éxito, se presenta un **banner / toast interactivo de guía** indicando que el movimiento quedó en estado *"En Curso"* y que la notificación por correo con los soportes (Guía y Acta) saldrá en la siguiente etapa al pulsar *"Despachar"*.
+       * [RegisterMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts) preserva la regla de negocio: los movimientos `PENDING` no notifican en creación.
+    2. **Fase 2: Despacho Físico Formal ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts))**:
+       * En el modal de despacho, se cargan obligatoriamente la guía de envío y/o acta firmada.
+       * El botón confirma *"Confirmar Despacho y Notificar"*.
+       * El endpoint recibe los destinatarios seleccionados (`recipients`) y despacha el correo formal con los archivos adjuntos en Base64 descargados de MinIO/S3 a toda la lista de distribución.* **MM. Integración del Formato Oficial de Calidad GF-FO-29 Versión 07 (Acta de Entrega de Activos)**:
+  * **Contexto y Aprobación Institucional**:
+    * Se integró el archivo oficial `.xls` suministrado por la organización: [`docs/formatos_oficiales/GF-FO-29 ACTA DE ENTREGA DE ACTIVOS FIJOS V7.xls`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/GF-FO-29%20ACTA%20DE%20ENTREGA%20DE%20ACTIVOS%20FIJOS%20V7.xls).
+    * Corresponde a la Versión 07 aprobada en septiembre de 2024 por la Gerencia Administrativa y Financiera y la Dirección Financiera de Flota La Macarena S.A.
+  * **Ajustes Realizados en el Sistema**:
+    1. **Configuración del Documento ([document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts))**:
+       * Código de calidad: `GF-FO-29`.
+       * Versión: `VERSIÓN: 07`.
+       * Título: `ACTA DE ENTREGA DE ACTIVOS`.
+       * Subtítulo: `TIPO DE ACTIVO: EQUIPOS TECNOLÓGICOS Y COMUNICACIÓN`.
+       * Cláusula de Compromiso Oficial: Reemplazo por el texto aprobado de responsabilidad y autorización de deducción de nómina según valor en libros menos depreciación.
+    2. **Estructura Visual y Maquetación ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+       * **Información del Trabajador**: Se adaptaron los campos oficiales `FECHA ENTREGA Y/O ASIGNACIÓN` (DD / MM / AAAA), `DEPENDENCIA`, `NOMBRE`, `No. IDENTIFICACIÓN` y `CARGO`.
+       * **Identificación Receptor Editable**: Se añadió control reactivo en la barra superior para capturar la Cédula/Identificación del custodio y plasmarla en el documento y en la firma de recibido (o dejar línea si es a mano).
+       * **Información del Activo**: Columnas oficiales: `ÍTEM`, `DESCRIPCIÓN`, `PLACA`, `SERIE`, `MARCA`, `MODELO` y `*ESTADO` con convención oficial `(B) Bueno | (R) Regular | (M) Malo`.
+       * **Firmas**: Estructura `ENTREGÓ` (Funcionario TIC) y `RECIBIÓ` (Trabajador receptor con Firma, Nombre, Cargo e Identificación).
+       * **Leyenda SGI**: Incorporación de la advertencia institucional de documento no controlado de Mejoramiento y Productividad.* **NN. Enriquecimiento de Responsables con Documento y Dirección + Auto-llenado Inteligente de Actas**:
+  * **Necesidad Operativa y Jurídica**:
+    * Para que los documentos oficiales (Actas de Entrega, Comodatos y Préstamos) se generen de manera completamente automatizada sin digitación manual redundante, se requería almacenar los datos de identificación civil y ubicación del responsable.
+    * Asimismo, se estableció que la asignación de un Cargo es obligatoria para cualquier responsable, y que para aquellos cuyo cargo sea **Contratista**, los datos de documento (tipo, número, fecha de expedición) y dirección física son de carácter obligatorio.
+  * **Modificaciones en Base de Datos y Backend (inventory-node)**:
+    1. **Esquema de Base de Datos**: Migración `1782600000000-AddDocumentoAndDireccionToResponsables.ts` agregando columnas `tipo_documento` (VARCHAR DEFAULT 'CC'), `numero_documento` (VARCHAR), `fecha_expedicion_documento` (DATE) y `direccion` (VARCHAR) a la tabla `responsables`.
+    2. **Entidades y Casos de Uso**:
+       * [`Responsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Responsible.ts) y [`ResponsibleEntity.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/ResponsibleEntity.ts): Incorporación de los 4 campos y mapeo bidireccional en [`ResponsibleMapper.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/mappers/ResponsibleMapper.ts).
+       * [`CreateResponsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/responsible/CreateResponsible.ts): Exige `cargo` de forma obligatoria. Valida condicionalmente que si el cargo es `CONTRATISTA`, se deben proveer obligatoriamente `numeroDocumento`, `tipoDocumento`, `fechaExpedicionDocumento` y `direccion`.
+       * [`UpdateResponsible.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/responsible/UpdateResponsible.ts): Aplica la misma validación de completitud para contratistas en actualizaciones.
+  * **Modificaciones en Frontend (inventory-angular)**:
+    1. **Formulario de Responsables ([add-responsable-drawer.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/responsable-drawer/add-responsable-drawer.component.ts))**:
+       * El selector de cargo es obligatorio (`Validators.required`).
+       * Se incorporó el bloque institucional *"🪪 Identificación y Ubicación"* con selectores de tipo de documento (CC, CE, NIT, Pasaporte), número, fecha de expedición y dirección.
+       * Reactividad dinámica: Al seleccionar el cargo "Contratista", los campos pasan automáticamente a ser obligatorios y se despliega un badge informativo *"Obligatorio para Contratista"*.
+    2. **Auto-llenado y Espaciado de Actas ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts) y [build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+       * El acta ahora extrae automáticamente el cargo real del responsable asignado (ej. "Contratista", "Analista") y pre-carga su número de documento con su tipo (ej. "CC 1018456789").
+       * En la sección de firmas y en la tarjeta de información del trabajador, se corrigió el espaciado aplicando márgenes e `inline-block` para evitar que etiquetas como `NOMBRE:`, `CARGO:` y `No. IDENTIFICACIÓN:` queden pegadas al texto.
+
+* **OO. Actualización de Iconografía Institucional y Logo Oficial de Acta**:
+  * **Favicon Oficial**:
+    * Se eliminó el favicon genérico desactualizado y se configuró formalmente [`favico_flm.png`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/public/favico_flm.png) en [`index.html`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/index.html) como ícono de pestaña de la plataforma.
+  * **Logotipo de Actas Oficiales ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+    * Se sustituyó la referencia del bus por la imagen de alta definición [`Logo_FLM.png`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/public/Logo_FLM.png) en el membrete del encabezado institucional de todas las actas imprimibles (`GF-FO-29` y demás formatos).
+  * **Directorio de Respaldo Documental**:
+    * Ambas imágenes oficiales (`Logo_FLM.png` y `favico_flm.png`) fueron archivadas en [`docs/formatos_oficiales/imagenes/`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/imagenes/) para preservar los activos visuales aprobados por la compañía.
+
+* **PP. Limpieza de Campo Editable en Acta y Solución Integral de Favicon en Todas las Vistas**:
+  * **Retiro del Input Editable "No. Identificación Receptor" ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+    * Dado que la cédula/identificación del receptor ahora se obtiene de manera 100% automática desde la base de datos a través de la entidad del responsable (`tipoDocumento` y `numeroDocumento`), se retiró el campo de digitación manual de la barra superior del modal.
+    * La cuadrícula de la barra superior se rebalanceó elegantemente en 5 columnas para la selección del Formato Oficial y 7 columnas para las Observaciones del documento.
+    * En el cuerpo imprimible del acta y en la firma de recibido (`RECIBIÓ`), el número de identificación se continúa desplegando de forma automática.
+    * En el backend ([TypeORMMovementRepository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMMovementRepository.ts)), se incluyeron las relaciones `responsible.cargo`, `responsible.area`, `receiver.cargo` y `receiver.area` en todas las consultas de movimientos para asegurar la carga completa de los perfiles.
+* **QQ. Recorte de Márgenes Transparentes (Crop Bounding Box) y Corrección de Escala del Favicon**:
+  * **Diagnóstico Visual**:
+    * Al comparar la pestaña de Keycloak frente a la pestaña de la aplicación Angular post-login, se identificó que el archivo `favico_flm.png` original poseía un lienzo de 1080x1080 px donde el logotipo sólo ocupaba 559x348 px (el 32% del alto del lienzo y 51% del ancho), dejando más del 65% del área en márgenes transparentes vacíos.
+    * Al renderizarse en el tamaño estándar de pestaña del navegador (16x16 px o 32x32 px), el isotipo se encogía a solo 5 píxeles útiles de alto, viéndose diminuto y borroso.
+  * **Corrección Aplicada**:
+    1. Se calculó la caja delimitadora real (*bounding box*) del logotipo naranja de Flota La Macarena, eliminando todo el espacio transparente sobrante.
+    2. Se generó un nuevo máster cuadrado centrado con un margen perimetral mínimo del 3%, permitiendo que el isotipo aproveche más del 94% del espacio horizontal de la pestaña.
+    3. Se regeneraron todas las variantes de resolución: `favicon.ico` multirresolución (16x16, 32x32, 48x48, 64x64), `favico_flm-16.png`, `favico_flm-32.png` y `favico_flm.png` (512x512).
+    4. Se sincronizaron los archivos en `inventory-angular/public/`, `inventory-angular/src/assets/`, en el tema de Keycloak (`inventory-node/themes/flota-macarena/login/resources/img/`) y en el contenedor Docker `keycloak`.
+    5. Se actualizaron los tags en [`inventory-angular/src/index.html`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/index.html) incorporando el parámetro `?v=3` para invalidar la caché persistente del navegador y forzar la recarga visual inmediata.
+
+* **RR. Selector Dinámico de Estado Físico (*ESTADO) en Acta de Entrega GF-FO-29**:
+  * **Necesidad Operativa**:
+    * En el formato oficial de calidad GF-FO-29, la columna `*ESTADO` refleja la condición física del equipo al momento de la entrega (`(B) Bueno`, `(R) Regular`, `(M) Malo`). Previamente el valor se calculaba de forma fija a partir del estado administrativo del inventario, sin permitir al emisor elegir o ajustar la condición técnica real de cada elemento.
+  * **Ajustes Implementados ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+    1. **Selector Reactivo por Ítem**: Cada fila de la tabla de activos dispone ahora de un selector desplegable interactivo (`<select>`) en pantalla que permite alternar inmediatamente entre `(B) Bueno`, `(R) Regular` y `(M) Malo` para cada activo individualmente.
+    2. **Acción Masiva Rápida**: Si el traslado incluye múltiples activos, el pie de la tabla incluye enlaces rápidos *"Marcar todos: (B) Bueno | (R) Regular | (M) Malo"* para ajustar el estado de todo el lote con un solo clic.
+    3. **Impresión Limpia Oficial**: Se implementaron clases `.no-print` y `.print-only` junto con estilos dedicados en el motor de impresión aislado por IFrame, garantizando que al imprimir o exportar a PDF, los menús desplegables se oculten y se imprima únicamente el texto plano oficial en la celda (ej: `(B) Bueno`).
+
+* **SS. Corrección Crítica: Preservación de Relaciones del Responsable al Guardar Observaciones en el Acta**:
+  * **Causa Raíz**:
+    * Al pulsar el botón "Guardar" de las observaciones en el modal del acta, se invocaba `updateNotes` en el backend.
+    * En [`TypeORMMovementRepository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMMovementRepository.ts), el método `update()` ejecutaba `this.repository.save(entity)`. El método `save()` de TypeORM retorna únicamente las columnas escalares sin las entidades relacionadas (`responsible`, `receiver`, `activos`, `sedes`).
+    * Al retornar un movimiento con `responsible: undefined`, el frontend sobreescribía `currentMovement`, provocando que el caso de uso `buildDocUseCase` recalculase el documento sin el responsable, borrando la información del trabajador y la cédula en el bloque de recibido.
+  * **Solución Implementada**:
+    1. **Backend ([TypeORMMovementRepository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMMovementRepository.ts))**: En `update()`, tras el `save()` se ejecuta obligatoriamente `this.findById(movement.id!)`, garantizando que cualquier actualización de movimiento en la base de datos retorne el registro 100% completo con todas sus relaciones (`responsible.cargo`, `responsible.area`, `receiver`, `activos`, etc.).
+* **TT. Incorporación de Ciudad / Municipio en Sedes y Detección Automática por Geocodificación Inversa**:
+  * **Necesidad Operativa**:
+    * Para los formatos legales y actas (Comodatos, Préstamos, Convenios, Entregas regionales), es requisito indispensable contar con el dato oficial de la **Ciudad o Municipio** donde opera la sede física (ej. Bogotá, Villavicencio, Melgar, Villeta, Girardot, etc.).
+    * Dado que la mayoría de sedes ya cuentan con coordenadas satelitales (`latitud, longitud`), se acordó automatizar la extracción de la ciudad mediante geocodificación inversa (OpenStreetMap Nominatim) con normalización colombiana y asistencia en tiempo real, manteniendo la posibilidad de edición manual en cualquier momento.
+  * **Ajustes Implementados**:
+    1. **Base de Datos y Persistencia**:
+       * Se añadió la columna `ciudad VARCHAR(100)` a la tabla `locations` de PostgreSQL.
+       * Migración TypeORM generada: [`1782700000000-AddCiudadToLocations.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/migrations/1782700000000-AddCiudadToLocations.ts).
+       * Actualizados la entidad de persistencia [`LocationEntity.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/LocationEntity.ts), el mapeador [`LocationMapper.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/mappers/LocationMapper.ts) y los casos de uso [`createLocation.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/location/createLocation.ts) y [`updateLocation.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/location/updateLocation.ts).
+    2. **Normalización Inteligente de Geocodificación (Backend)**:
+       * Se actualizó [`IGeocodingService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/services/IGeocodingService.ts) y [`NominatimGeocodingService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NominatimGeocodingService.ts) para retornar `ReverseGeocodeResult { address, city }`.
+       * Se implementó un algoritmo de extracción jerárquica para Colombia (`city || town || municipality || county || village || state`) con limpieza de prefijos urbanos y distritales (limpiando `"Perímetro Urbano "`, `" ciudad"` y `", Distrito Capital"`).
+       * Se ejecutó un proceso de poblamiento masivo (backfill) para las 88 sedes existentes con coordenadas registradas, normalizando exitosamente sus municipios (Bogotá, Villavicencio, Neiva, Acacías, Puerto Gaitán, Puerto López, Girardot, Melgar, etc.).
+    3. **Frontend Angular ([location-drawer](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/location-drawer/add-location-drawer.component.ts) y [locations-list](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/locations/presentation/pages/locations-list/locations-list.component.ts))**:
+       * En el Drawer de creación/edición de sede:
+         * Nuevo campo editable `Ciudad / Municipio`.
+         * Botón interactivo *"📍 Auto-detectar"* con spinner de carga.
+         * Detección asistida automática al perder foco (`blur`) del campo de coordenadas si la ciudad está vacía.
+       * En la Lista de Ubicaciones:
+         * Badge/píldora visible bajo el nombre de cada sede (`📍 Ciudad`).
+         * Inclusión de la ciudad en el buscador general en tiempo real (filtrado instantáneo por municipio).
+         * Muestra clara del municipio registrado en la vista de detalle expandido de la sede.
+
+* **UU. Incorporación del Formato Oficial de Préstamo de Dispositivos (Partícipes en Colaboración Empresarial)**:
+  * **Necesidad Operativa**:
+    * Se recibió y procesó el formato oficial de la organización en Word: [`formato prestamo dispositivo.docx`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/formato%20prestamo%20dispositivo.docx).
+    * El documento formaliza la entrega temporal de un equipo en calidad de préstamo a un **Partícipe en Colaboración Empresarial** cuando el equipo titular previamente entregado en comodato presenta fallas técnicas y debe ser retirado para diagnóstico o reparación.
+  * **Ajustes Implementados**:
+    1. **Modelos de Dominio y Configuración ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts) y [document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts))**:
+       * Se añadió el tipo oficial `PRESTAMO_DISPOSITIVO` y la interfaz `PrestamoDispositivoData` (`fechaContrato`, `modeloAveriado`, `serialAveriado`, `cargador`, `forro`).
+       * Se configuró el prefijo de consecutivo `PRE-YYYY-XXXXXX` en [`DocumentPolicyService`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts).
+    2. **Caso de Uso de Construcción de Documentos ([build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+       * Se habilitó la recepción de los metadatos de préstamo y la resolución automática de la `ciudad` oficial de la sede destino vinculada al movimiento (`destinationLocation.ciudad`).
+    3. **Interfaz de Usuario y Modal de Documentos ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+       * Selector de documento actualizado: *"📱 Entrega de Dispositivo en Calidad de Préstamo (Partícipes)"*.
+       * Barra interactiva de configuración rápida: permite ingresar la fecha del contrato de colaboración, el modelo/serial del equipo averiado que se retira, y la confirmación de accesorios (*Cargador: SÍ/NO/SOLO CABLE*, *Forro: SÍ/NO*).
+       * Maquetación fiel al documento Word: membrete institucional con logo FLM, encabezado formal de fecha y ciudad, datos de la oficina, cuerpo contractual literal de comodato y depositario, cuadro técnico del equipo prestado, firmas oficiales (Johan Hernando Vásquez González, Director Nacional de Transporte de Pasajeros - 26-28) y constancia de recibido para firma del partícipe.
+       * Soporte completo en el motor de impresión aislado por IFrame y exportación a PDF.
+     4. **Refinamientos y Automatizaciones del Formato de Préstamo (Iteración 2)**:
+        * **Selector Reactivo de Sedes Asignadas**: En la cabecera del modal se incorporó un selector dinámico de *"Sede / Oficina Destino"*. Clasifica las sedes del sistema agrupando primero en un `<optgroup>` las sedes formalmente asignadas al funcionario receptor/responsable (`recipientAssignedLocations`), facilitando el cambio ágil de oficina cuando un colaborador atiende múltiples terminales. Al cambiar la sede, se recalculan inmediatamente la oficina y la ciudad en el encabezado de la carta.
+        * **Reemplazo de Serial por Placa en Causal**: Se actualizó el texto del párrafo 1 para reflejar formalmente: `(Placa de inventario: XXXXX)` en lugar de `(Serial No. xxxxxxx)`.
+        * **Autocompletado en Tiempo Real del Modelo Averiado**: Se eliminó la edición manual del modelo del equipo averiado. En su lugar, el usuario solo digita la **Placa Averiada**; el sistema consulta automáticamente la API de inventario (`ActivoRepository.getByPlaca`) y autocompleta el modelo (`marca + modelo`) con indicadores visuales de estado (*Buscando...*, *✓ Encontrado*, *No en inventario*).
+        * **Ficha de Especificaciones del Dispositivo en Préstamo**: Se reemplazó la etiqueta anterior por: `Placa de Inventario: [placa] (Serial: [serial])`.
+        * **Pie de Página de Elaboración**: Se integró en el pie del documento la indicación reglamentaria de elaboración: `Elaboró: [Nombre] — [Cargo]`, obteniendo la identidad y cargo del operador autenticado en el sistema.
+     5. **Optimización de Búsqueda y Limpieza Visual (Iteración 3)**:
+        * **Buscador Typeahead Idéntico a Movimientos (Sin Filtros de Estado)**: Se sustituyó la búsqueda estricta por un buscador flotante tipo typeahead idéntico al de la creación de traslados. Consulta en tiempo real sobre todo el catálogo de activos (`placa`, `serial`, `marca`, `modelo`), sin restringir por estado (*Operación*, *Disponible*, *Mantenimiento*, etc.) dado que operativamente el equipo averiado a reemplazar puede encontrarse en cualquier estado. Al seleccionar una opción se autocompleta la placa, modelo y serial, con botón `✕` para limpiar la búsqueda.
+        * **Modelo Averiado Libre de Bloqueos**: El campo de modelo detectado se mantiene como un input editable para que el usuario nunca quede bloqueado si requiere ajustar el nombre o si se trata de un equipo no inventariado.
+        * **Limpieza Visual de Sedes**: Se eliminó la lista completa de todas las sedes del país (`otherLocations`) que saturaba la vista. El selector de sedes ahora se activa **exclusivamente para el formato de Préstamo de Dispositivo** y despliega únicamente las oficinas asignadas formalmente al colaborador (`recipientAssignedLocations`), manteniendo la cabecera principal limpia (Formato + Observaciones).
+        * **Corrección en Endpoint Backend ([ActivoController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts))**: Se corrigió el método `getOne` para extraer la placa desde `req.params.placa || req.params.id`, resolviendo la causa raíz de las búsquedas directas por placa.
+
 ---
-
-
-
 
 ## 🎯 3. Lineamientos y Convenciones para Futuros Cambios
 1. **Exclusión de Google Apps Script**: Cualquier cambio funcional o de persistencia se realiza exclusivamente sobre PostgreSQL y las APIs de Node/Angular.
