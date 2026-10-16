@@ -13,7 +13,7 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * Contenedor `keycloak` (Keycloak en el puerto `8180` local con tema `flota-macarena`) -> **Activo**.
   * Contenedor `minio` (MinIO S3 en el puerto `9000` API / `9001` Consola Web, bucket `inventario-docs`) -> **Activo**.
 * **Base de Datos (PostgreSQL)**:
-  * 28 migraciones aplicadas correctamente en el orden correspondiente (desde esquema inicial hasta catálogo de `cargos` y desvinculación de roles).
+  * 30 migraciones aplicadas correctamente en el orden correspondiente (desde esquema inicial hasta catálogo de `cargos`, datos de documento/dirección en responsables y ciudad en ubicaciones).
 * **Proyectos Locales**:
   * **Backend (`inventory-node`)**: Compilación exitosa (`tsc --noEmit` sin advertencias).
   * **Frontend (`inventory-angular`)**: Compilación exitosa para producción (`ng build` completado).
@@ -628,7 +628,9 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
     2. **Fase 2: Despacho Físico Formal ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts))**:
        * En el modal de despacho, se cargan obligatoriamente la guía de envío y/o acta firmada.
        * El botón confirma *"Confirmar Despacho y Notificar"*.
-       * El endpoint recibe los destinatarios seleccionados (`recipients`) y despacha el correo formal con los archivos adjuntos en Base64 descargados de MinIO/S3 a toda la lista de distribución.* **MM. Integración del Formato Oficial de Calidad GF-FO-29 Versión 07 (Acta de Entrega de Activos)**:
+       * El endpoint recibe los destinatarios seleccionados (`recipients`) y despacha el correo formal con los archivos adjuntos en Base64 descargados de MinIO/S3 a toda la lista de distribución.
+
+* **MM. Integración del Formato Oficial de Calidad GF-FO-29 Versión 07 (Acta de Entrega de Activos)**:
   * **Contexto y Aprobación Institucional**:
     * Se integró el archivo oficial `.xls` suministrado por la organización: [`docs/formatos_oficiales/GF-FO-29 ACTA DE ENTREGA DE ACTIVOS FIJOS V7.xls`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/GF-FO-29%20ACTA%20DE%20ENTREGA%20DE%20ACTIVOS%20FIJOS%20V7.xls).
     * Corresponde a la Versión 07 aprobada en septiembre de 2024 por la Gerencia Administrativa y Financiera y la Dirección Financiera de Flota La Macarena S.A.
@@ -644,7 +646,9 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
        * **Identificación Receptor Editable**: Se añadió control reactivo en la barra superior para capturar la Cédula/Identificación del custodio y plasmarla en el documento y en la firma de recibido (o dejar línea si es a mano).
        * **Información del Activo**: Columnas oficiales: `ÍTEM`, `DESCRIPCIÓN`, `PLACA`, `SERIE`, `MARCA`, `MODELO` y `*ESTADO` con convención oficial `(B) Bueno | (R) Regular | (M) Malo`.
        * **Firmas**: Estructura `ENTREGÓ` (Funcionario TIC) y `RECIBIÓ` (Trabajador receptor con Firma, Nombre, Cargo e Identificación).
-       * **Leyenda SGI**: Incorporación de la advertencia institucional de documento no controlado de Mejoramiento y Productividad.* **NN. Enriquecimiento de Responsables con Documento y Dirección + Auto-llenado Inteligente de Actas**:
+       * **Leyenda SGI**: Incorporación de la advertencia institucional de documento no controlado de Mejoramiento y Productividad.
+
+* **NN. Enriquecimiento de Responsables con Documento y Dirección + Auto-llenado Inteligente de Actas**:
   * **Necesidad Operativa y Jurídica**:
     * Para que los documentos oficiales (Actas de Entrega, Comodatos y Préstamos) se generen de manera completamente automatizada sin digitación manual redundante, se requería almacenar los datos de identificación civil y ubicación del responsable.
     * Asimismo, se estableció que la asignación de un Cargo es obligatoria para cualquier responsable, y que para aquellos cuyo cargo sea **Contratista**, los datos de documento (tipo, número, fecha de expedición) y dirección física son de carácter obligatorio.
@@ -703,6 +707,8 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
     * Al retornar un movimiento con `responsible: undefined`, el frontend sobreescribía `currentMovement`, provocando que el caso de uso `buildDocUseCase` recalculase el documento sin el responsable, borrando la información del trabajador y la cédula en el bloque de recibido.
   * **Solución Implementada**:
     1. **Backend ([TypeORMMovementRepository.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMMovementRepository.ts))**: En `update()`, tras el `save()` se ejecuta obligatoriamente `this.findById(movement.id!)`, garantizando que cualquier actualización de movimiento en la base de datos retorne el registro 100% completo con todas sus relaciones (`responsible.cargo`, `responsible.area`, `receiver`, `activos`, etc.).
+    2. **Frontend Defensivo ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**: En `saveNotesToDatabase()`, se aplica una fusión defensiva (`safeMerged`) que preserva de forma inmutable todas las entidades y relaciones del movimiento original (`responsible`, `receiver`, `originLocation`, `destinationLocation`, `activos`, `simCards`), evitando que respuestas parciales limpien los datos del receptor o del emisor en pantalla.
+
 * **TT. Incorporación de Ciudad / Municipio en Sedes y Detección Automática por Geocodificación Inversa**:
   * **Necesidad Operativa**:
     * Para los formatos legales y actas (Comodatos, Préstamos, Convenios, Entregas regionales), es requisito indispensable contar con el dato oficial de la **Ciudad o Municipio** donde opera la sede física (ej. Bogotá, Villavicencio, Melgar, Villeta, Girardot, etc.).
@@ -752,6 +758,163 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
         * **Modelo Averiado Libre de Bloqueos**: El campo de modelo detectado se mantiene como un input editable para que el usuario nunca quede bloqueado si requiere ajustar el nombre o si se trata de un equipo no inventariado.
         * **Limpieza Visual de Sedes**: Se eliminó la lista completa de todas las sedes del país (`otherLocations`) que saturaba la vista. El selector de sedes ahora se activa **exclusivamente para el formato de Préstamo de Dispositivo** y despliega únicamente las oficinas asignadas formalmente al colaborador (`recipientAssignedLocations`), manteniendo la cabecera principal limpia (Formato + Observaciones).
         * **Corrección en Endpoint Backend ([ActivoController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts))**: Se corrigió el método `getOne` para extraer la placa desde `req.params.placa || req.params.id`, resolviendo la causa raíz de las búsquedas directas por placa.
+
+* **VV. Implementación del Tablero de QA y Checklist Táctico ([CONTROL_FALLAS.md](file:///home/tecnologia17/desarrollo/cross_Inventory/CONTROL_FALLAS.md))**:
+  * **Objetivo y Necesidad Operativa**:
+    * Para agilizar las pruebas funcionales del día a día sin saturar la bitácora técnica con notas operativas efímeras, se creó el archivo complementario [`CONTROL_FALLAS.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/CONTROL_FALLAS.md).
+    * Funciona como un **checklist táctico de aseguramiento de calidad (QA)** con estados rápidos (`[ ]` Pendiente, `[-]` En Progreso, `[x]` Resuelto).
+  * **Contenido Inicial**:
+    * **Tablero de Estado Rápido**: Métrica inmediata de fallas resueltas vs pendientes.
+    * **Registro de 10 Novedades Históricas Consolidadas**: Documenta la causa raíz y resolución de fallas previas clasificadas por módulos:
+      * *Formatos Oficiales y Modal* (`FALLA-DOC-001` a `005`).
+      * *Sedes y Ubicaciones* (`FALLA-LOC-001`).
+      * *Responsables y Personal* (`FALLA-RESP-001` y `002`).
+      * *Movimientos y Traslados* (`FALLA-MOV-001` y `002`).
+    * **Tabla de Sesión Activa**: Espacio reservado para registrar y gestionar en tiempo real los ajustes finos y novedades detectadas durante las sesiones de prueba con los formatos institucionales.
+
+* **WW. Enriquecimiento del Acta GF-FO-29 V7 (Pie de Elaboración y Mapeo Dinámico de Dependencia por Sede)**:
+  * **Necesidad Operativa**:
+    * En el formato oficial de Acta de Entrega (`GF-FO-29`), se requería plasmar la identificación formal de quien emite el documento mediante el pie de página institucional `Elaboró: [Nombre] — [Cargo]`, homologándolo con la carta de préstamo de dispositivos (`DP-PR-01`).
+    * Asimismo, el campo `DEPENDENCIA` mostraba el área administrativa por defecto en vez de la oficina/sede física donde se realiza la asignación, y no permitía elegir la sede específica cuando el custodio atiende múltiples terminales.
+  * **Ajustes Implementados ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+    1. **Mapeo Dinámico de Dependencia**: Se corrigió el campo `DEPENDENCIA` para enlazar directamente con la sede seleccionada (`doc.partes.entregadoA.sede`).
+    2. **Selector de Sede / Oficina en Barra Superior**: Se reubicó el selector de sede en la barra principal del modal (distribución 4-3-5: Formato, Sede/Oficina, Observaciones). Filtra inteligentemente por las sedes asignadas al funcionario (`recipientAssignedLocations`), habilitando la selección ágil tanto para el Acta GF-FO-29 como para la Carta de Préstamo.
+    3. **Pie de Página Oficial de Elaboración**: Se incorporó el bloque `Elaboró: [Nombre] — [Cargo]` con referencia `GF-FO-29` y NIT institucional inmediatamente antes de la leyenda del SGI, reflejando el usuario autenticado que emite la entrega.
+
+* **XX. Incorporación del Formato Oficial de Reintegro de Dispositivo y/o Devolución (DP-RD-01)**:
+  * **Necesidad Operativa**:
+    * Procesamiento e integración del documento formal institucional en Word: [`Reintegro de dispositivo y-o devolución.docx`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/Reintegro%20de%20dispositivo%20y-o%20devoluci%C3%B3n.docx).
+    * El formato formaliza la entrega y reincorporación de un dispositivo titular reparado al **Partícipe en Colaboración Empresarial** una vez superadas las fallas técnicas, y gestiona condicionalmente la devolución del equipo entregado temporalmente en calidad de préstamo.
+  * **Ajustes Implementados**:
+    1. **Modelos de Dominio y Configuración ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts) y [document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts))**:
+       * Se añadió el tipo oficial `'REINTEGRO_DISPOSITIVO'` y la interfaz `ReintegroDispositivoData` (`fechaContrato`, `cargador`, `forro`, `incluyeDevolucionPrestamo`, `modeloPrestado`, `serialPrestado`, `placaPrestada`, `fechaEntregaPrestamo`).
+       * Se asignó el código de calidad institucional `DP-RD-01` y la política de consecutivo `REI-YYYY-XXXXXX` en [`DocumentPolicyService`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts).
+    2. **Caso de Uso de Construcción de Documentos ([build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+       * Se amplió el caso de uso para recibir y estructurar los metadatos de reintegro en `reintegroData`, garantizando la resolución de dependencias y de la ciudad destino.
+    3. **Interfaz de Usuario y Modal de Documentos ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+       * **Opción en Menú Desplegable**: *"🔄 Reintegro de Dispositivo y/o Devolución (DP-RD-01)"*.
+       * **Barra de Parámetros Específicos**:
+         * Input editable para la fecha del contrato de colaboración (por defecto *"14 de junio de 2013"*).
+         * Selectores de accesorios reintegrados: *Cargador* (*No incluido*, *Incluido*, *Solo cable*) y *Forro* (*No incluido*, *Incluido*).
+         * Toggle reactivo interactivo *"Solicitar devolución de equipo prestado"* (`incluyeDevolucionPrestamo`).
+         * Si el toggle está activo, despliega un buscador flotante tipo typeahead (`filteredPrestados`) sobre el catálogo de activos con placa, marca, modelo y serial, autocompletando los datos del equipo a devolver y permitiendo editar el modelo y la fecha en que se prestó.
+       * **Maquetación Impresa Fiel al Formato Word**:
+         * Membrete institucional con logotipo de alta definición de Flota La Macarena y referencia `DP-RD-01`.
+         * Encabezado formal de fecha, ciudad, datos del partícipe y su oficina correspondiente.
+         * Asunto dinámico que se adapta si incluye o no devolución del equipo en préstamo.
+         * Párrafo causal de supervisión y reintegro en óptimas condiciones técnicas.
+         * Ficha técnica del equipo reintegrado (`Modelo`, `Placa de Inventario`, `Serial`, `Cargador`, `Forro`, `SIM Card`).
+         * Párrafo condicional destacado de solicitud formal de devolución del equipo prestado (con modelo, placa, serial y fecha de entrega original).
+         * Cláusula legal de calidad de depositario y custodia.
+         * Bloque de firmas oficiales (Johan Hernando Vásquez González, Director Nacional de Transporte de Pasajeros y constancia de recibido del partícipe).
+         * Pie de página institucional de elaboración: `Elaboró: [Nombre] — [Cargo]` obtenido del usuario autenticado en la sesión, con NIT y referencia `DP-RD-01`.
+       * Total compatibilidad con el motor de impresión aislado por IFrame y generación en PDF.
+
+* **YY. Depuración de Formatos Provisionales (Retiro de FOR-TIC-002 Comodato y FOR-TIC-003 Paz y Salvo)**:
+  * **Motivación y Alineación Institucional**:
+    * Siguiendo los requerimientos de la compañía, se retiraron del sistema los formatos provisionales iniciales mock `FOR-TIC-002` (*Contrato de Comodato de Equipos a Terceros*) y `FOR-TIC-003` (*Acta de Devolución / Paz y Salvo TI*), los cuales fueron configurados de forma preliminar antes de la recepción de los documentos legales oficiales.
+    * Con la adopción formal de los formatos oficiales `GF-FO-29` (Acta de Entrega de Activos Fijos V7), `DP-PR-01` (Entrega de Dispositivo en Calidad de Préstamo) y `DP-RD-01` (Reintegro de Dispositivo y/o Devolución), los anteriores generaban redundancia y confusión operativa en el modal de traslados.
+  * **Ajustes Realizados**:
+    1. **Modelos de Dominio ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts))**: Se removieron `'COMODATO'` y `'PAZ_Y_SALVO'` de la unión de tipos `TipoDocumentoOficial`, dejando exclusivamente `ACTA_ENTREGA`, `GUIA_REMISION`, `PRESTAMO_DISPOSITIVO` y `REINTEGRO_DISPOSITIVO`.
+    2. **Configuración de Plantillas ([document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts))**: Se eliminaron los bloques de configuración de `FOR-TIC-002` y `FOR-TIC-003` de `OFFICIAL_DOCUMENT_TEMPLATES`.
+    3. **Servicio de Reglas de Negocio ([document-policy.service.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts))**: Se actualizaron las sugerencias automáticas de tipo de documento y la generación de consecutivos (`generarConsecutivo`), removiendo los prefijos obsoletos `COM` y `PYS`.
+    4. **Componente de Interfaz ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**: Se retiraron las opciones de comodato y paz y salvo del selector desplegable de formatos.
+
+* **ZZ. Incorporación de los Formatos Oficiales de Memorandos Internos (MEMORANDOS.docx / GR-MEM-26)**:
+  * **Necesidad Operativa**:
+    * Procesamiento e integración del documento formal institucional en Word: [`MEMORANDOS.docx`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/formatos_oficiales/MEMORANDOS.docx).
+    * Este formato regula las comunicaciones y entregas de herramientas tecnológicas hacia los **Líderes de Oficina** de la compañía para la venta y expedición de tiquetes, contemplando dos trámites:
+      1. *Reintegro de Dispositivo* (equipo reparado que retorna a la oficina).
+      2. *Entrega de Dispositivo en Calidad de Préstamo* (equipo temporal por avería del titular).
+  * **Ajustes Implementados**:
+    1. **Modelos de Dominio ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts))**:
+       * Se definieron los tipos `'MEMORANDO_REINTEGRO'` y `'MEMORANDO_PRESTAMO'` en `TipoDocumentoOficial`.
+       * Se creó la interfaz `MemorandoDispositivoData` y se vinculó en `OfficialDocumentData`.
+    2. **Configuraciones de Plantilla y Políticas ([document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts) y [document-policy.service.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts))**:
+       * Código de calidad oficial `GR-MEM-26`.
+       * Generación automática de consecutivo bajo el formato reglamentario `GR-MEM-YY-XXXXXX` (ej: `GR-MEM-26-XXXXXX`).
+    3. **Caso de Uso de Construcción ([build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+       * Adaptación para recibir y encapsular los datos técnicos de memorando (`modeloAveriado`, `serialAveriado`, `placaAveriada`, accesorios).
+    4. **Interfaz de Usuario y Modal de Documentos ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+       * **Opciones en Menú Desplegable**:
+         * *"📝 Memorando: Reintegro de Dispositivo (Oficina - GR-MEM-26)"*.
+         * *"📝 Memorando: Préstamo de Dispositivo (Oficina - GR-MEM-26)"*.
+       * **Barra de Parámetros Específicos**:
+         * Switch rápido tipo pastilla para alternar instantáneamente entre *Reintegro* y *Préstamo*.
+         * Buscador flotante typeahead sobre catálogo de activos con placa, serie, marca y modelo.
+         * Inputs y selects para modelo averiado editable, cargador y forro.
+       * **Maquetación Impresa Fiel al Word Oficial**:
+         * Membrete institucional con logotipo FLM y `MEMORANDO No. GR-MEM-26-XXXXXX`.
+         * Cuadro formal de destinatario (`PARA: [Nombre] - LÍDER DE OFICINA [Sede]`, `DE: JOHAN HERNANDO VASQUEZ GONZALEZ - Director Nacional de Transporte de Pasajeros`).
+         * Asunto dinámico formal según el tipo de trámite.
+         * Párrafo causal de la Dirección Nacional según se trate de devolución por avería o reintegro reparado.
+         * Ficha técnica del equipo entregado.
+         * Párrafo de custodia y responsabilidad del líder de oficina para la venta y expedición de tiquetes.
+         * Bloque de firmas oficiales con firma del Director Nacional y recibido del líder de oficina.
+         * Pie institucional de elaboración `Elaboró: [Nombre] — [Cargo]` con NIT y referencia `GR-MEM-26`.
+
+* **AAA. Homologación de Placa de Inventario en Memorandos (GR-MEM-26)**:
+  * **Ajuste Solicitado y Homologación**:
+    * Al igual que en la carta de entrega de dispositivos en calidad de préstamo (`DP-PR-01`), se homologó la presentación técnica de los equipos en los Memorandos Internos (`MEMORANDOS.docx` / `GR-MEM-26`).
+    * Se sustituyó la etiqueta `Serial / Identificación:` por la nomenclatura corporativa `Placa de Inventario: [Placa] (Serial: [Serial])`.
+    * En los párrafos causales de ambos tipos de memorando (Reintegro y Préstamo), se actualizó la redacción para priorizar la identificación por placa: `(Placa de inventario: [Placa] - Serial: [Serial])` en lugar del serial directo.
+
+* **BBB. Incorporación del Contrato Oficial de Comodato de Dispositivo CS-30 (COM-CS30)**:
+  * **Contexto y Fundamento Jurídico**:
+    * Con base en la minuta real `docs/formatos_oficiales/COMODATO CS30_.docx`, se integró el formato legal oficial para la entrega de terminales POS móviles (CS-30) con sim card de comunicaciones para la plataforma de tiquetería a partícipes en colaboración empresarial.
+  * **Componentes y Arquitectura**:
+    1. **Modelos de Dominio ([document-template.model.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-template.model.ts))**:
+       * Se añadió `'COMODATO'` al tipo `TipoDocumentoOficial`.
+       * Se definió la interfaz `ComodatoDispositivoData` (con bien entregado, precio de compra, fecha del contrato de colaboración, dirección, email, operador SIM, número SIM, valor de reposición y estado del bien).
+       * Se incorporó `precioCompra?: number;` a `DocumentActivoItem`.
+    2. **Configuraciones de Plantilla y Políticas ([document-templates.config.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/document-templates.config.ts) y [document-policy.service.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/services/document-policy.service.ts))**:
+       * Título oficial general: `"CONTRATO DE COMODATO DE BIEN MUEBLE"`.
+       * Código de calidad oficial `COM-01`, versión `2026`.
+       * Generación de consecutivo automático `COM-YYYY-XXXXXX` con prefijo `COM`.
+       * Regla de sugerencia automática si el traslado menciona `COMODATO`, `CS30` o `CS-30`.
+    3. **Caso de Uso de Construcción ([build-movement-document.use-case.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/build-movement-document.use-case.ts))**:
+       * Mapea `precioCompra` numérico en los activos y encapsula los metadatos específicos de comodato en `OfficialDocumentData`.
+    4. **Interfaz de Usuario y Modal de Documentos ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**:
+       * **Opción en Menú Desplegable**:
+         * *"🤝 Contrato de Comodato (Partícipes - COM-01)"*.
+       * **Barra de Parámetros Específicos**:
+         * **Filtro de Placa de Inventario**: Buscador predictivo tipo typeahead sobre todo el catálogo de activos. Al seleccionar una placa, se carga el activo completo y se actualizan todos los campos técnicos del contrato.
+         * **Bien Entregado (Automático)**: Campo informativo de solo lectura que calcula y despliega dinámicamente `[Tipo] + [Modelo]` del activo (ej. `Monitor Minion45`, `Dispositivo CS30`, `Terminal Sunmi V2`).
+         * **Precio de Compra ($)**: Autocompletado con el precio de compra del activo y formateado en tiempo real en pesos y en palabras en español (ej. `$ 40.000` -> `CUARENTA MIL PESOS`).
+         * **Estado del Bien**: Selector interactivo (`BUENO`, `EXCELENTE`, `REGULAR`) vinculado a la Tabla Resumen (Table 0).
+         * Parámetros complementarios: *Fecha Contrato de Colaboración*, *Operador SIM* y *Número SIM* (la dirección y correo del comodatario se precargan automáticamente desde el módulo de Responsables sin campos de edición redundantes en el modal).
+       * **Hoja Oficial Imprimible Estricta en 2 Páginas**:
+         * **Membrete Exclusivo**: Logo FLM, NIT 860.007.607-1, consecutivo y referencia `COM-01`, omitiendo la línea *"Dirección Nacional de Transporte de Pasajeros"*.
+         * **Tipografía y Estilo**: Tipografía sans-serif corporativa uniforme, **sin cursivas**.
+         * **Página 1 (`comodato-page-1`)**: Membrete, Título oficial, Tabla Resumen (Table 0 con *Bien Entregado* y *Estado* dinámicos), Comparecencia legal, Tabla Técnica (Table 1), Cláusula SEGUNDA, Cláusula TERCERA (obligaciones a-h con denominación `el dispositivo [Modelo]` / `Dispositivo [Modelo]` y valoración en letras y números de la compra), PARÁGRAFO PRIMERO y pie de Página 1 de 2.
+         * **Página 2 (`comodato-page-2`)**: Salto de página forzado (`break-before: page`), banner de continuidad, Cláusulas CUARTA a DÉCIMA, Observaciones adicionales, Cierre con fecha formal en letras en español, declaración de impuesto de timbre, firmas formales (Rafael Sarmiento Apolinar y Comodatario), bloque de aprobación (`Elaboró: [Nombre] — [Cargo]`, `Revisó: Dra. Daniela Calderon`, `Aprobó: Ing. Johan Vasquez`) y pie de Página 2 de 2.
+
+* **CCC. Flujo Híbrido de Recepción, Auditoría de Soportes y Notificación por WhatsApp (Wasapi)**:
+  * **Contexto y Problemática**:
+    * Para conciliar la firma física de comodatos con la agilidad de los enlaces mágicos (`Magic Links`) sin contraseñas, se diseñó un modelo híbrido en tres niveles: (1) Notificación inmediata por WhatsApp al destinatario, (2) Opción de recepción y carga de soporte fotográfico/PDF por parte del receptor externo en el link público, y (3) Auditoría posterior por parte del despachador o coordinador para adjuntar el documento oficial físico firmado por ambas partes una vez recibida la valija.
+  * **Componentes y Arquitectura**:
+    1. **Servicio de Notificación por WhatsApp ([WasapiNotificationService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts))**:
+       * Implementación de la interfaz `IWhatsAppNotificationService` que interactúa con la API REST de Wasapi.
+       * Normalización defensiva de números telefónicos colombianos con prefijo `57`.
+       * Redacción formal con indicación de consecutivo, equipos, sedes de origen/destino y enlace directo de autenticación única (`/public/receive/:token`).
+       * Modo de simulación preventiva: si la variable `WASAPI_API_KEY` no está configurada, el servicio emula y loguea el mensaje en consola sin interrumpir ni bloquear el despacho operativo.
+       * Integración automática en el caso de uso `DispatchMovement`.
+    2. **Recepción Pública con Carga Opcional de Evidencias ([magic-link-receive.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/magic-link/magic-link-receive.component.ts))**:
+       * Interfaz responsive para dispositivos móviles con selector de archivo (PDF, JPG, PNG, WEBP hasta 5MB) para soportar la entrega en sitio.
+       * El receptor puede confirmar con firma digital aún si en ese momento no cuenta con soporte físico para escanear.
+       * Validación de tamaño y tipo de archivo en frontend y backend ([ReceiveByMagicLink.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveByMagicLink.ts)), almacenando en `/uploads/soportes/` (disco o S3 MinIO).
+       * Registro inmutable de auditoría: IP de origen, nombre del firmante presencial, User-Agent y marca de tiempo.
+    3. **Gestión y Auditoría Posterior de Soportes ([AttachMovementDocument.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/AttachMovementDocument.ts) y [MovementsPageComponent](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+       * Endpoint seguro `PATCH /api/movements/:id/documents` protegido por Keycloak.
+       * Modal de Soportes y Documentos Oficiales: permite a despachadores o coordinadores actualizar el comodato/acta con ambas firmas (`documentUrl`) y/o el soporte de recepción (`receivedEvidenceUrl`) en cualquier momento (incluso tras quedar en estado `RECIBIDO`).
+       * Alerta visual en tarjetas de movimientos recibidos que no cuentan con soporte firmado (`⚠️ Sin soporte firmado`).
+       * Traza de auditoría que estampa el usuario autenticado que adjuntó o modificó los documentos.
+    4. **Refinamiento de UI/UX en Gestión de Envíos**:
+       * **Eliminación de redundancia en Pendiente**: Se removió el botón `📎 Soporte` en traslados pendientes (donde la guía se adjunta en el modal de despacho y no existe recepción aún), dejando una cuadrícula simétrica de 3 botones: `[ 📄 Formato ] [ 🗺️ Ruta ] [ 🚫 Anular ]`.
+       * **Resolución de desbordamiento de botones**: Se reestructuraron las acciones de las tarjetas evitando desborde visual en pantallas medianas y grandes.
+       * **Barra destacada de Link de Recepción**: Acceso directo y auto-copiado al portapapeles con modal de código QR para compartir el enlace si falla la entrega por WhatsApp.
+       * **Corrección de Ghost Modal**: Desvinculación de `selectedMovementForAction` en `copyMagicLink()` para evitar que se renderice el modal de despacho/recepción de fondo.
+       * **Renombrado de botón**: Cambio de `Registrar Traslado` a `✓ Registrar` para contemplar asignaciones y retiros de SIM cards.
 
 ---
 
