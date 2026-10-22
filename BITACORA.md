@@ -915,6 +915,32 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
        * **Barra destacada de Link de Recepción**: Acceso directo y auto-copiado al portapapeles con modal de código QR para compartir el enlace si falla la entrega por WhatsApp.
        * **Corrección de Ghost Modal**: Desvinculación de `selectedMovementForAction` en `copyMagicLink()` para evitar que se renderice el modal de despacho/recepción de fondo.
        * **Renombrado de botón**: Cambio de `Registrar Traslado` a `✓ Registrar` para contemplar asignaciones y retiros de SIM cards.
+* **DDD. Integración Oficial de Plantilla Meta/Wasapi, Botón Dinámico de Recepción y Control de Envío de WhatsApp en Despachos**:
+  * **Contexto y Resolución de Restricción de 24 Horas (Meta Error 131047)**:
+    * Los envíos de texto libre en WhatsApp Business API quedan bloqueados por Meta si no existe una conversación iniciada por el usuario en las últimas 24 horas (`Customer Service Window`).
+    * Para garantizar la entrega incondicional a cualquier custodio, se diseñó, registró y aprobó formalmente ante Meta la plantilla institucional de utilidad:
+      * **Nombre de Plantilla**: `notificacion_despacho_inventario`
+      * **UUID**: `7ccd82bc-84a5-4e17-a2db-ae089e9ace9a` (Categoría `UTILITY`, Idioma `es_CO`).
+      * **Encabezado Multimedia**: Imagen oficial corporativa de Flota La Macarena (`Logo_FlotaLaMacarena.png`).
+      * **Cuerpo Parametrizado (5 Variables)**: Receptor (`{{1}}`), Consecutivo (`{{2}}`), Equipos remesados (`{{3}}`), Origen (`{{4}}`) y Destino (`{{5}}`).
+      * **Botón Interactivo (CTA Dinámico)**: `[ Confirmar Entrega ]` con variable de token seguro (`https://inventario.flotalamacarena.com/public/receive/{{1}}`), eliminando enlaces planos y optimizando la tasa de conversión en móviles.
+  * **Adaptador de Infraestructura ([WasapiNotificationService.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts))**:
+    * Migración al endpoint oficial `POST /api/v1/whatsapp-messages/send-template`.
+    * **Resolución Automática de Línea Emisora**: Implementación de `resolveFromId()` que consulta y memoriza el ID numérico interno de Wasapi (`3701` para la línea corporativa `+57 320 8549090`).
+    * **Envío Directo On-The-Fly**: Uso de `contact_type: "phone"` y destinatario normalizado (`57XXXXXXXXXX`). Esto permite despachar a cualquier celular registrado en la base de datos de inventario sin requerir registro previo ni sincronización de contactos en Wasapi.
+  * **Enriquecimiento de Contenido y Optimización ([DispatchMovement.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts))**:
+    * **Consecutivo Compacto**: Sustitución del UUID largo de 36 caracteres por el código de seguimiento en mayúsculas `(#XXXXXXXX)`.
+    * **Detalle Descriptivo de Equipos (`formatAssetName`)**:
+      * *1 equipo*: Marca, modelo y placa limpia (ej. `Huawei SP45T (Placa 1528-002626)`).
+      * *2 a 3 equipos*: Listado consolidado con placas (ej. `2 equipos: Dell Latitude 5420 [1528-001], LG 24MK430H [1528-002]`).
+      * *Más de 3 equipos*: Primeros 3 elementos y conteo restante (`X equipos: ... y Y más`).
+    * **Optimización de Base de Datos**: Extracción unificada de activos en el paso 3 del caso de uso, eliminando consultas redundantes en base de datos para correos y WhatsApp.
+  * **Control de Notificación en Frontend ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**:
+    * **Tarjeta Interactiva de WhatsApp en Modal de Despacho**:
+      * Switch reactivo tipo toggle con estados visuales claros (`Activada` en verde / `Omitida` en gris).
+      * Detección reactiva del teléfono del receptor (`modalRecipientPhone`). Si el usuario no tiene número registrado, el toggle se bloquea en modo omitido y despliega un banner informativo alertando que la notificación formal se enviará exclusivamente por correo electrónico.
+    * **Propagación en Arquitectura por Capas**:
+      * Parámetro opcional `notifyWhatsApp?: boolean` agregado en [`dispatch-movement.use-case.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/dispatch-movement.use-case.ts), [`movement.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/repositories/movement.repository.ts), [`http-movement.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/infrastructure/adapters/http-movement.repository.ts) y [`MovementController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/MovementController.ts).
 
 ---
 
