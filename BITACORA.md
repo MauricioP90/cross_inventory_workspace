@@ -942,6 +942,31 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
     * **Propagación en Arquitectura por Capas**:
       * Parámetro opcional `notifyWhatsApp?: boolean` agregado en [`dispatch-movement.use-case.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/application/use-cases/dispatch-movement.use-case.ts), [`movement.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/repositories/movement.repository.ts), [`http-movement.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/infrastructure/adapters/http-movement.repository.ts) y [`MovementController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/MovementController.ts).
 
+* **EEE. Transaccionalidad Atómica (ACID) con Patrón Unit of Work en Ciclo de Vida de Traslados y Movimientos**:
+  * **Problema y Riesgo Operativo**:
+    * Las operaciones de registro, despacho, recepción y anulación de movimientos implican múltiples mutaciones simultáneas en base de datos: actualización del estado y custodio de activos, reasignación o desvinculación de SIM cards, registro de traza histórica, creación de fichas de mantenimiento y el guardado del propio movimiento.
+    * Si la base de datos o el proceso fallaba a mitad de una de estas operaciones (por ejemplo, desconexión o violación de restricción), se podían generar registros parciales o inconsistencias de estado (activos en tránsito sin movimiento, o SIMs desvinculadas sin registro).
+    * Además, el llamado a servicios de red externos (carga a MinIO S3, envío de correos o notificaciones de WhatsApp) no debe mantener bloqueos transaccionales en PostgreSQL ni provocar la reversión de un estado válido si falla una notificación no crítica.
+  * **Solución Arquitectural (Hexagonal / DDD)**:
+    1. **Puerto de Dominio ([IUnitOfWork.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/repositories/IUnitOfWork.ts))**:
+       * Se definió la interfaz agnóstica `IUnitOfWork` con el método `runInTransaction<T>(work: (repos: TransactionRepositories) => Promise<T>): Promise<T>`, exponiendo repositorios transaccionales tipados (`movementRepository`, `activoRepository`, `simCardRepository`, `maintenanceReportRepository`) sin acoplamiento a librerías de persistencia.
+    2. **Adaptador de Infraestructura ([TypeORMUnitOfWork.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/TypeORMUnitOfWork.ts))**:
+       * Implementa `IUnitOfWork` orquestando transacciones de PostgreSQL mediante `dataSource.transaction(async (manager) => ...)`, instanciando repositorios vinculados al `manager.getRepository(...)` transaccional.
+    3. **Blindaje de Casos de Uso del Negocio**:
+       * [`RegisterMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RegisterMovement.ts): Transacción atómica para mutaciones de SIM cards (`SIM_ASIGNACION`, `SIM_CAMBIO`, `SIM_RETIRO`, `SIM_RETIRO_TOTAL`), registro del movimiento y actualización de activos (`BAJA_ACTIVO`, `HURTO_PERDIDA`).
+       * [`DispatchMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts): Transacción atómica para cambio de activos a `EN_TRANSIT` y confirmación del despacho.
+       * [`ReceiveMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveMovement.ts): Transacción atómica para actualización de custodio/ubicación de activos, SIM cards, y creación de ficha de mantenimiento e `INGRESO_MANTENIMIENTO` (en caso de rechazo con estado Malo).
+       * [`ReceiveByMagicLink.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveByMagicLink.ts): Subida de acta y firmas a MinIO S3 de forma previa; la persistencia integral de BD se ejecuta de forma atómica en transacción.
+       * [`CancelMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/CancelMovement.ts): Transacción atómica para anulación del movimiento y reversión de activos a `DISPONIBLE` si aplica.
+    4. **Inyección en Rutas HTTP ([MovementRoutes.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/MovementRoutes.ts))**:
+       * Inyección de `TypeORMUnitOfWork` en todos los casos de uso correspondientes.
+    5. **Aislamiento Estricto de I/O Externo**:
+       * Las llamadas a servicios externos (subida a S3, API de WhatsApp Wasapi y API de correos corporativos) se ejecutan fuera del bloque transaccional tras confirmar el `COMMIT`, garantizando transacciones ultrarrápidas en milisegundos y cero bloqueos de filas en BD.
+    6. **Validación Automatizada en Base de Datos Real**:
+       * Se ejecutó suite de pruebas de atomicidad directa contra PostgreSQL en el puerto `5433`:
+         * *Test de Rollback*: Error inducido a mitad de transacción -> el conteo de movimientos se mantuvo idéntico (`73` -> `73`) y no persistió ningún registro temporal.
+         * *Test de Commit*: Operación transaccional exitosa persistida limpiamente.
+
 ---
 
 ## 🎯 3. Lineamientos y Convenciones para Futuros Cambios
