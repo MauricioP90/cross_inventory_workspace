@@ -32,16 +32,22 @@ La carpeta `src/` está organizada meticulosamente siguiendo principios de arqui
   - Define interfaces de repositorio (`IActivoRepository`, `IMovementRepository`, `IMaintenanceReportRepository`, etc.) para desacoplar el negocio del mecanismo de almacenamiento.
 
 * **Capa de Aplicación (`src/application/`)**:
-  - Alberga los Casos de Uso del negocio (ej. `CreateActivo`, `DarDeBajaActivo`, `RegisterMovement`, `ReceiveMovement`, `RejectMovement`, `CreateMaintenanceReport`, `UpdateMaintenanceReport`).
+  - Alberga los Casos de Uso del negocio (ej. `CreateActivo`, `DarDeBajaActivo`, `RegisterMovement`, `DispatchMovement`, `ReceiveMovement`, `RejectMovement`, `CancelMovement`, `CreateMaintenanceReport`, `UpdateMaintenanceReport`).
+  - **Patrón Unit of Work & Transaccionalidad Atómica (ACID)**: Los flujos de mutación múltiple en movimientos están orquestados mediante el puerto `IUnitOfWork` (`runInTransaction`), asegurando que la actualización de estados de activos, vinculación/desvinculación de SIMs, fichas de mantenimiento y el propio movimiento se confirmen en un único `COMMIT` de PostgreSQL o se reviertan automáticamente (`ROLLBACK`) ante cualquier error.
   - **Regla de Bloqueo (`UpdateActivo`)**: Si un activo tiene una ficha de mantenimiento activa, el sistema bloquea cualquier cambio manual de estado fuera del flujo de mantenimiento. Además, automatiza la creación de movimientos de ingreso/salida locales cuando se cambia el estado del equipo.
   - **Trazabilidad en Recepción/Rechazo (`ReceiveMovement`/`RejectMovement`)**: En caso de un rechazo, se guarda el motivo en las notas del movimiento. Al recibirse de vuelta el activo (tipo `RETORNO_POR_RECHAZO`), se abre automáticamente una ficha de mantenimiento con el motivo de rechazo como diagnóstico inicial, registrando además el movimiento local `INGRESO_MANTENIMIENTO`.
 
 * **Capa de Infraestructura (`src/infrastructure/`)**:
-  - Implementa los Repositorios de almacenamiento concretos utilizando TypeORM.
+  - Implementa los Repositorios de almacenamiento concretos utilizando TypeORM y la unidad de trabajo `TypeORMUnitOfWork`.
   - Contiene los modelos físicos de base de datos (`entities/`) decorados para el mapeo a PostgreSQL.
   - Contiene los mappers (`mappers/`) para la conversión bidireccional entre el Dominio y la Persistencia (Patrón Data Mapper). Soporta de forma estricta los costos evaluados en cero (`0`) tanto para estimaciones como para cobros finales.
+  - **Servicios Externos Desacoplados**:
+    - **Almacenamiento S3 (MinIO)**: Mediante `StorageAdapterFactory`, gestiona soportes documentales y actas en MinIO S3 (o almacenamiento en disco local como respaldo).
+    - **Notificaciones por WhatsApp (Wasapi)**: Implementación `WasapiNotificationService` con plantilla institucional aprobada por Meta (`notificacion_despacho_inventario`), enviando mensajes de utilidad con botón dinámico (CTA) de recepción directa (`/public/receive/:token`).
+    - **Notificaciones por Correo Electrónico**: Implementado con fábrica `EmailServiceFactory` para soportar API interna de Sambetting y SMTP corporativo.
+    - **Aislamiento de I/O**: Las llamadas de red a estos servicios externos se ejecutan de manera asíncrona estrictamente después del `COMMIT` de base de datos, garantizando tiempos de transacción ultra-bajos en milisegundos.
   - Gestiona el enrutamiento HTTP Express, controladores de API y middleware de autenticación integrado con Keycloak.
-  - Expone la documentación interactiva en **Swagger** (`swagger-schemas.ts` y anotaciones `@swagger` en controladores).
+  - Expone la documentación interactiva en **Swagger / OpenAPI 3.0** (`swagger-schemas.ts` y anotaciones `@swagger` en controladores) disponible en el endpoint `/api-docs`.
 
 ---
 
@@ -86,11 +92,12 @@ Al inicializarse mediante la función `initializeSheets()`, el script valida, cr
 
 El archivo `schema_pgmodeler.sql` y las entidades de persistencia de TypeORM definen la estructura relacional base en la base de datos PostgreSQL:
 
-* **`responsables`**: Custodios de equipos con ID autogenerado, nombre, email único, teléfono y estado actual.
-* **`locations`**: Sedes y ubicaciones físicas del sistema con su código, dirección y estado (activa/inactiva).
-* **`activos`**: Tabla central del inventario que guarda placa única, marca, modelo, serial único, estado operacional (`OPERACION`, `DISPONIBLE`, `MANTENIMIENTO`, `BAJA`), fecha de ingreso y claves foráneas a `locations` (`location_id`) y `responsables` (`responsible_id`).
-* **`sim_cards`**: Tarjetas SIM del sistema asociadas opcionalmente a un activo (`activoId`), con número de línea, ICCID y operador de telefonía.
-* **`movements`**: Bitácora de traslados con `type` (ej: `TRASLADO`, `INGRESO_MANTENIMIENTO`, `SALIDA_MANTENIMIENTO`, `RETORNO_POR_RECHAZO`), sedes de origen y destino, responsable, lista de activos asociados, notas y **3 soportes documentales independientes** (`document_url` para Comodato/Acta inicial, `evidence_url` para Guía de Despacho y `received_evidence_url` para Soporte de Recepción).
+* **`responsables`**: Custodios de equipos con ID autogenerado, nombre, email único, teléfono, cargo (`cargo_id`), área (`area_id`), datos de identificación civil (`tipo_documento`, `numero_documento`, `fecha_expedicion_documento`, `direccion` obligatorios para Contratistas) y estado actual.
+* **`locations`**: Sedes y ubicaciones físicas del sistema con su código, nombre, tipo de sede (`OFICINA`, `BODEGA`, `PROVEEDOR`, `REGIONAL`), coordenadas satelitales, municipio o ciudad (`ciudad`), áreas asociadas (`location_areas`) y estado (activa/inactiva).
+* **`areas`** & **`cargos`**: Catálogos organizacionales para clasificación de departamentos funcionales y cargos oficiales de la compañía.
+* **`activos`**: Tabla central del inventario que guarda placa única (formato `0000-000000`), marca, modelo, serial único, precio de compra, estado operacional (`OPERACION`, `DISPONIBLE`, `MANTENIMIENTO`, `BAJA`, `EN_TRANSITO`), fecha de ingreso y claves foráneas a `locations` (`location_id`), `areas` (`area_id`) y `responsables` (`responsible_id`).
+* **`sim_cards`**: Tarjetas SIM del sistema asociadas opcionalmente a un activo (`activoId`) o en bodega de sede (`location_id`), con número de línea, ICCID, operador y estado (`BODEGA`, `ASIGNADA`, `MANTENIMIENTO`, `BAJA`).
+* **`movements`**: Bitácora de traslados con `type` (18 tipos de movimiento logísticos y locales de SIM), sedes de origen y destino, responsable emisor y receptor, área destino, tokens seguros para recepción pública (`magic_link_token`), traza de auditoría de novedades o cancelaciones y **3 soportes documentales independientes** (`document_url` para Comodato/Acta inicial, `evidence_url` para Guía de Despacho y `received_evidence_url` para Soporte de Recepción).
 * **`maintenance_reports`**: Fichas técnicas asociadas a un activo con su modalidad, tipo, estado actual, diagnóstico inicial, acciones realizadas, repuestos usados, costos asociados y bitácora de fechas (apertura, diagnóstico, escalación, cierre).
 * **`activo_document_history`**: Tabla de auditoría forense inmutable que registra las modificaciones a facturas y precios de compra de los activos, guardando el valor anterior, el valor nuevo, usuario de Keycloak y justificación obligatoria.
 
