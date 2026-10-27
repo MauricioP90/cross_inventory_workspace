@@ -61,11 +61,37 @@ La interfaz del usuario es una Single Page Application (SPA) moderna, fluida y c
 * **Seguridad Integrada**: Emplea `keycloak-js` y `keycloak-angular` en su configuración global (`app.config.ts`), configurado como guardián de rutas (`AppRoutes`) para autenticar a los usuarios en el login corporativo antes de renderizar la aplicación.
 
 ### 📂 Módulos de Funcionalidad
-* **Dashboard**: Gráficas e indicadores generales del estado de la flota de activos.
-* **Inventario**: Control detallado de equipos, asignación de responsables e historial.
-* **Movimientos / Traslados**: Sistema para registrar envíos, tránsitos, confirmaciones de recepción y auditoría de rechazos. Incluye tarjetas de detalles con notas de novedades y un resumen superior interactivo en la recepción. Soporta la generación y descarga en formato PNG de **Códigos QR de autenticación única** (antes "enlace mágico") para facilitar la recepción directa offline o móvil de los traslados.
-* **Mantenimiento**: Control de fichas técnicas. Permite registrar diagnósticos iniciales, derivación a proveedores externos y el cierre definitivo. Cuenta con la opción de **Descarte rápido / Sin Fallas** desde la fase de diagnóstico que libera el activo a estado `DISPONIBLE` de forma directa. La interfaz del historial fue optimizada para mostrar el Técnico/Proveedor asignado de forma compacta debajo de la fecha de creación, maximizando el espacio de pantalla disponible.
-* **Reportes**: Pestaña de auditoría general que despliega una tabla con todo el historial de movimientos de los equipos, incluyendo una columna dedicada de **Notas** para visualizar las justificaciones de traslados y rechazos.
+* **Dashboard (`/dashboard`)**: Arquitectura desacoplada en 3 subcomponentes especializados:
+  - `dashboard-banner.component.ts`: Explorador interactivo de parque con filtro en cascada (Tipo → Modelo) y gráfico Donut reactivo en SVG.
+  - `dashboard-kpis.component.ts`: Cuadrícula de 6 KPIs operativos sincronizados en tiempo real y enlaces directos con filtros a inventario.
+  - `dashboard-charts.component.ts`: Gráficas analíticas de inventario apilado, mantenimientos y bajas históricas con drill-down interactivo.
+* **Inventario (`/products`)**: Control integral de hardware y dispositivos, completamente modularizado:
+  - `inventory-filter-bar.component.ts`: Barra de búsqueda predictiva con debounce reactivo de 300ms, filtros de sede, tipo y estado, y barra contextual de filtros aplicados.
+  - `inventory-table.component.ts`: Tabla reactiva de hardware con badges hipervinculados a `/movements` o `/maintenance` según el estado operacional del equipo, precio de compra condicional (rol Admin) y acción de edición.
+  - `inventory-pagination.component.ts`: Paginador con conteo de registros, selector de filas por página (5, 10, 25, 50) y botones de navegación.
+  - `add-activo-drawer.component.ts`: Cajón lateral modularizado en subcomponentes: `activo-factura-section.component.ts` (subida asíncrona a MinIO y justificación obligatoria de auditoría ante cambios contables), `activo-maintenance-trigger.component.ts` (apertura de ficha técnica) y `activo-history-section.component.ts` (línea cronológica de mantenimientos y traza de facturas previas).
+* **Catálogos Organizacionales (`/catalogs`)**: Módulo administrativo de alta cohesión estructurado en subcomponentes especializados por pestaña:
+  - `tipos-tab.component.ts`: Normalización Title Case y validación insensible a mayúsculas para tipos de activo.
+  - `notificaciones-tab.component.ts`: Matriz reactiva de destinatarios de correo y suscripción por chips/eventos de negocio.
+  - `cargos-tab.component.ts`: Catálogo de cargos y puestos corporativos de Flota La Macarena.
+* **Movimientos / Traslados (`/movements`)**: Sistema logístico desacoplado en componentes de alta especialización:
+  - **Orquestador Principal ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Control de estados globales (`PENDING`, `DISPATCHED`, `RECEIVED`, `CANCELLED`).
+  - **Formulario Seccionado ([movement-create-form.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-create-form/movement-create-form.component.ts))**: Dividido en subcomponentes de activos (`movement-activo-section`), SIM cards (`movement-sim-section`), destinatarios (`movement-recipients-section`) y subida de soportes (`movement-document-upload`).
+  - **Generador de Documentos Oficiales ([movement-document-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/movement-document-modal.component.ts))**: Con motor de impresión aislado (`DocumentPrintService`), plantillas impresas homologadas y 6 barras de parámetros específicas (`movement-document-top-bar`, `document-prestamo-toolbar`, `document-reintegro-toolbar`, `document-memorando-toolbar`, `document-comodato-toolbar`, `movement-document-header`).
+  - **Modal de Acciones de Traslado ([movement-action-modal.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-action-modal/movement-action-modal.component.ts))**: Desacoplado en `movement-route-view` (stepper y tracking de avance), `movement-summary-card` (tarjeta común de resumen), `movement-dispatch-view` (guía de envío y WhatsApp Wasapi) y `movement-receive-view` (custodio receptor, sede física y reporte de novedades/rechazos).
+  - **Recepción Híbrida**: Generación de Códigos QR, enlaces únicos sin contraseña (`/public/receive/:token`) y notificación por WhatsApp (Wasapi) con botones interactivos.
+* **Mantenimiento (`/maintenance`)**: Control de fichas técnicas orquestado con subcomponentes desacoplados:
+  - `maintenance-create-form.component.ts`: Alta de ficha con selección de activo, modalidad y técnico/proveedor.
+  - `maintenance-info-card.component.ts`: Resumen del estado actual, modalidad y ficha técnica.
+  - `maintenance-workflow-actions.component.ts`: Las 4 etapas técnicas del ciclo de vida (diagnóstico/descarte, taller interno con alerta del 40%, escalación a proveedor con subida de cotizaciones y retorno de proveedor).
+  - `maintenance-timeline.component.ts`: Trazabilidad cronológica de apertura, escalación, autorización y cierre.
+* **Reportes y Auditoría Forense (`/reports`)**: Centro consolidado de búsqueda, auditoría y exportación contable:
+  - `reports-export.service.ts`: Servicio inyectable agnóstico para serialización de CSV con BOM UTF-8 y descarga de Blob para Excel.
+  - `reports-filter-bar.component.ts`: Barra de filtros avanzados de búsqueda por texto, sedes y rango de fechas con botón de exportación rápida.
+  - `reports-pagination.component.ts`: Paginador modular con selector de filas por página.
+  - `reports-movements-table.component.ts`: Auditoría detallada de traslados con acceso directo a comodatos, guías de envío y soportes de recepción.
+  - `reports-altas-table.component.ts`: Historial contable de altas e ingresos con validación de precios de compra para rol Admin.
+  - `reports-mantenimientos-table.component.ts`: Balance de costos de mantenimiento cerrado con acumulación de totales en pie de tabla.
 
 ---
 

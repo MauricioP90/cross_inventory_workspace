@@ -12,8 +12,8 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 
 | Indicador | Cantidad |
 | :--- | :---: |
-| **Total Novedades Registradas** | 20 |
-| ✅ **Resueltas y Verificadas** | 20 |
+| **Total Novedades Registradas** | 29 |
+| ✅ **Resueltas y Verificadas** | 29 |
 | ⏳ **En Revisión / Pruebas** | 0 |
 | ❌ **Pendientes / Abiertas** | 0 |
 
@@ -152,6 +152,130 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 
 ---
 
+### 5. 🏗️ Arquitectura y Refactorización de Monolitos (`Architecture & Maintainability`)
+
+- [x] **FALLA-ARCH-001 (27/Oct) — Monolito "God Component" en Catálogos Organizacionales (`catalogs.component.ts`)**
+  * **Síntoma**: Un único archivo de 1.618 líneas concentraba la lógica de 4 dominios de negocio completamente desacoplados (Cargos, Áreas, Tipos de Activos, Destinatarios de Notificaciones), con 4 modales, 4 tablas y mezclas de estado.
+  * **Solución**: Se modularizó el componente reduciéndolo a **208 líneas** (-87%), creando 3 subcomponentes especializados: `tipos-tab.component.ts` (405 líneas), `notificaciones-tab.component.ts` (685 líneas) y `cargos-tab.component.ts` (408 líneas), dejando el componente padre como coordinador exclusivo de pestañas y conteos reactivos.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-002 (27/Oct) — Formulario Monolítico en Creación de Movimientos (`movement-create-form.component.ts`)**
+  * **Síntoma**: Componente de casi 2.000 líneas (1.998 líneas) que combinaba en un solo archivo: typeahead predictivo de activos con tags, selector de SIMs con 5 operaciones logísticas (traslado a bodega, asignación, swap, retiro y retiro total), matriz de correos por evento y uploader de documentos legales con validación de 5 MB.
+  * **Solución**: Se modularizó el componente reduciéndolo a **436 líneas** (-78%), extrayendo 4 subcomponentes: `movement-activo-section.component.ts` (761 líneas), `movement-sim-section.component.ts` (1.069 líneas), `movement-recipients-section.component.ts` (166 líneas) y `movement-document-upload.component.ts` (128 líneas), preservando reactividad mediante señales e inputs/outputs bidireccionales.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-003 (27/Oct) — Acoplamiento Monolítico en Modal de Documentos Oficiales (`movement-document-modal.component.ts`)**
+  * **Síntoma**: Archivo de 1.498 líneas que orquestaba 6 formatos de acta oficiales diferentes, lógica de impresión silenciosa con clonación manual de iframes, buscador typeahead de reemplazos averiados y guardado asíncrono de observaciones.
+  * **Solución**: Se redujo a **678 líneas** (-55%), extrayendo el servicio inyectable `document-print.service.ts` (121 líneas) y 6 subcomponentes de barra de herramientas: `movement-document-header.component.ts`, `movement-document-top-bar.component.ts`, `document-prestamo-toolbar.component.ts`, `document-reintegro-toolbar.component.ts`, `document-memorando-toolbar.component.ts` y `document-comodato-toolbar.component.ts`.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-004 (27/Oct) — Monolito en Cajón de Mantenimiento (`maintenance-drawer.component.ts`)**
+  * **Síntoma**: Archivo de 863 líneas que orquestaba el modo creación de fichas, tarjeta de información técnica, 4 etapas de ciclo de vida técnico (diagnóstico, taller interno con alerta de viabilidad del 40%, escalación y retorno de proveedor) y la línea de tiempo.
+  * **Solución**: Se redujo a **156 líneas** (-82%), extrayendo 4 subcomponentes: `maintenance-create-form.component.ts` (166 líneas), `maintenance-info-card.component.ts` (66 líneas), `maintenance-workflow-actions.component.ts` (510 líneas) y `maintenance-timeline.component.ts` (80 líneas).
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-005 (27/Oct) — Monolito en Página Principal de Dashboard (`dashboard.component.ts`)**
+  * **Síntoma**: Archivo de 1.000 líneas que combinaba en un solo componente el explorador dinámico de parque con filtros jerárquicos (Tipo -> Modelo) y Donut chart en SVG, la fila de 6 KPIs operativos y los 3 gráficos analíticos con interactividad drill-down.
+  * **Solución**: Se redujo a **152 líneas** (-85%), extrayendo 3 subcomponentes en `src/app/features/dashboard/presentation/components/`: `dashboard-banner.component.ts` (277 líneas), `dashboard-kpis.component.ts` (185 líneas) y `dashboard-charts.component.ts` (455 líneas).
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-006 (27/Oct) — Monolito en Centro de Auditoría y Reportes (`reports.component.ts`)**
+  * **Síntoma**: Archivo de 936 líneas con 3 tablas completas (traslados, altas, mantenimientos cerrados), paginador y exportador manual de CSV.
+  * **Solución**: Se redujo a **443 líneas** (-53%), extrayendo el servicio inyectable `reports-export.service.ts` y 5 subcomponentes bajo `reports/components/`: `reports-filter-bar.component.ts`, `reports-pagination.component.ts`, `reports-movements-table.component.ts`, `reports-altas-table.component.ts` y `reports-mantenimientos-table.component.ts`.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-007 (27/Oct) — Monolito en Cajón de Registro de Activo (`add-activo-drawer.component.ts`)**
+  * **Síntoma**: Archivo de 734 líneas que mezclaba formulario técnico, subida de archivos base64 con FileReader, justificación contable de auditoría, formulario dinámico de mantenimiento e historiales.
+  * **Solución**: Se redujo a **521 líneas** (-29%), extrayendo 3 subcomponentes en `shared/components/drawer/activo-components/`: `activo-factura-section.component.ts`, `activo-maintenance-trigger.component.ts` y `activo-history-section.component.ts`.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-008 (27/Oct) — Monolito en Modal de Acciones de Movimientos (`movement-action-modal.component.ts`)**
+  * **Síntoma**: Archivo de 640 líneas que concentraba la vista de ruta/tracking, vista de despacho (con guías y toggle de WhatsApp Wasapi), vista de recepción con evidencias y formulario de rechazo/novedad.
+  * **Solución**: Se redujo a **252 líneas** (-61%), extrayendo 4 subcomponentes bajo `movement-action-modal/components/`: `movement-route-view.component.ts`, `movement-summary-card.component.ts`, `movement-dispatch-view.component.ts` y `movement-receive-view.component.ts`.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-009 (27/Oct) — Monolito en Página Principal de Inventario (`inventory.component.ts`)**
+  * **Síntoma**: Archivo de 633 líneas que agrupaba encabezado, selector y breadcrumbs de filtros activos, tabla completa de activos con badges de redirección y paginación.
+  * **Solución**: Se redujo a **390 líneas** (-38%), extrayendo 3 subcomponentes en `features/inventory/presentation/components/`: `inventory-filter-bar.component.ts`, `inventory-table.component.ts` e `inventory-pagination.component.ts`.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+---
+
+### 6. 🏛️ Matriz de Baches y Fugas Arquitectónicas (Clean Architecture + Hexagonal + DDD)
+
+- [x] **FALLA-ARCH-010 (27/Oct) — Inversión Inversa en Casos de Uso del Frontend (`HttpMaintenanceRepository` y `HttpCargoRepository`)**
+  * **Síntoma / Defecto**: Los casos de uso de la capa de aplicación (`MaintenanceUseCases`, `CreateCargoUseCase`, `UpdateCargoUseCase`, `ToggleCargoStatusUseCase`, `GetAllCargosUseCase`) importaban e inyectaban directamente adaptadores de infraestructura (`HttpMaintenanceRepository`, `HttpCargoRepository`), violando el Principio de Inversión de Dependencias (DIP) y la Regla de Dependencia de Clean Architecture.
+  * **Solución**:
+    1. Se creó el puerto de dominio abstracto [`MaintenanceRepository`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/maintenance/domain/repositories/maintenance.repository.ts) y se implementó en `HttpMaintenanceRepository`.
+    2. Se refactorizó [`MaintenanceUseCases`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/maintenance/application/use-cases/maintenance.use-cases.ts) para depender estrictamente de `MaintenanceRepository`.
+    3. Se refactorizaron los 4 casos de uso de cargos (`CreateCargoUseCase`, `UpdateCargoUseCase`, `ToggleCargoStatusUseCase`, `GetAllCargosUseCase`) para inyectar [`CargoRepository`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/responsables/domain/repositories/cargo.repository.ts).
+    4. Se registraron los providers `{ provide: MaintenanceRepository, useClass: HttpMaintenanceRepository }` y `{ provide: CargoRepository, useClass: HttpCargoRepository }` en [`app.config.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.config.ts).
+    5. Se eliminó la dependencia de infraestructura en [`cargos-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/cargos-tab/cargos-tab.component.ts).
+  * **Severidad**: 🔴 **Alta**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-011 (27/Oct) — Caso de Uso `UpdateActivoUseCase` con `HttpClient` directo y URLs hardcodeadas**
+  * **Síntoma / Defecto**: `UpdateActivoUseCase` inyectaba directamente el cliente HTTP de Angular (`HttpClient`) y ejecutaba `PUT ${environment.apiUrl}/activos/${placa}` omitiendo el puerto de repositorio `ActivoRepository`.
+  * **Solución**:
+    1. Se actualizó [`activo.model.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/models/activo.model.ts) enriqueciendo `CreateActivoDto` y `UpdateActivoDto` con los atributos de auditoría y mantenimiento (`justification`, `changedByUser`, `maintenance*`).
+    2. Se refactorizó [`UpdateActivoUseCase`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/application/use-cases/update-activo.use-case.ts) retirando la inyección de `HttpClient` e inyectando la abstracción de dominio [`ActivoRepository`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/repositories/activo.repository.ts), delegando la operación en `this.activoRepository.update(placa, data)`.
+  * **Severidad**: 🔴 **Alta**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-012 (27/Oct) — Fuga de Transporte HTTP en Componentes UI para Subida de Archivos Base64**
+  * **Síntoma / Defecto**: Componentes de presentación visual (`activo-factura-section.component.ts`, `movement-document-upload.component.ts`, `movement-action-modal.component.ts`, `movement-attach-doc-modal.component.ts`, `maintenance-workflow-actions.component.ts`) inyectaban `HttpClient` directamente y realizaban peticiones a `${environment.apiUrl}/files/upload` con serialización Base64 en el hilo del componente.
+  * **Solución**:
+    1. Se creó el servicio centralizado [`FileUploadService`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/services/file-upload.service.ts) en el core del frontend, encapsulando `HttpClient`, la URL de subida, la validación de tamaño (5MB) y la conversión asíncrona de `File` a Base64 con Promises/Observables RxJS.
+    2. Se refactorizaron los 5 componentes UI ([`activo-factura-section.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/activo-components/activo-factura-section.component.ts), [`movement-document-upload.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-create-form/components/movement-document-upload.component.ts), [`movement-action-modal.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-action-modal/movement-action-modal.component.ts), [`movement-attach-doc-modal.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-attach-doc-modal/movement-attach-doc-modal.component.ts), [`maintenance-workflow-actions.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/maintenance/presentation/components/maintenance-workflow-actions.component.ts)) para inyectar `FileUploadService`, retirando toda referencia a `HttpClient` y `environment`.
+  * **Severidad**: 🟠 **Media-Alta**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-013 (27/Oct) — Obsesión Primitiva en Dominio Backend (Ausencia de Value Objects)**
+  * **Síntoma / Defecto**: Únicamente existía `Coordinates.ts` en `domain/value-objects/`. Conceptos clave del negocio como `Placa` (`0000-000000`), `ICCID` y `Money`/`PrecioCompra` eran tratados como tipos primitivos (`string`, `number`), dispersando validaciones regex por toda la base de código.
+  * **Solución**:
+    1. Se crearon los Value Objects inmutables con auto-validación en [`inventory-node/src/domain/value-objects/`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/):
+       - [`Placa.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/Placa.ts): Valida formato corporativo (`0000-000000`), prefijos alfanuméricos (`ACID-XXXXXX`) y compatibilidad legacy.
+       - [`ICCID.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/ICCID.ts): Valida estructura numérica de SIM cards (10 a 22 dígitos) y estándar ITU-T E.118 (`89...`).
+       - [`Money.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/Money.ts): Valida no negatividad, redondeo a 2 decimales, operaciones aritméticas inmutables y formateo localizado en pesos colombianos (`es-CO`).
+       - [`index.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/index.ts): Barrel export de Value Objects.
+    2. Se integraron en las entidades de dominio [`Activo.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/Activo.ts) y [`SIMCard.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/SIMCard.ts) defendiendo sus invariantes de negocio, y en los casos de uso [`CreateActivo.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/CreateActivo.ts) y [`CreateSIMCard.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/sim-card/CreateSIMCard.ts).
+    3. Verificado con suite de pruebas ACID y validación unitaria de invariantes.
+  * **Severidad**: 🟡 **Media**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-014 (27/Oct) — Orquestación Procedimental de Notificaciones en Casos de Uso sin Eventos de Dominio**
+  * **Síntoma / Defecto**: `DispatchMovement.ts` y `ReceiveMovement.ts` orquestaban de manera síncrona y procedimental el envío de correos (`IEmailService`) y WhatsApp (`IWhatsAppNotificationService`) dentro del flujo transaccional principal, acoplando los casos de uso a hasta 7 dependencias y demorando la respuesta transaccional ante demoras de red externas.
+  * **Solución**:
+    1. Se implementó la infraestructura de eventos de dominio en [`src/domain/events/`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/):
+       - [`IDomainEvent.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/IDomainEvent.ts): Contrato base de eventos.
+       - [`IEventBus.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/IEventBus.ts): Contrato del bus de eventos desacoplado.
+       - [`MovementDispatchedDomainEvent.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/MovementDispatchedDomainEvent.ts): Evento emitido al despachar.
+       - [`MovementReceivedDomainEvent.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/MovementReceivedDomainEvent.ts): Evento emitido al recibir.
+       - [`index.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/index.ts): Barrel export unificado.
+    2. Se implementó el adaptador en memoria [`InMemoryEventBus.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/events/InMemoryEventBus.ts) con manejo resiliente de errores.
+    3. Se crearon los suscriptores de aplicación [`SendMovementDispatchedNotificationHandler.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/handlers/SendMovementDispatchedNotificationHandler.ts) y [`SendMovementReceivedNotificationHandler.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/handlers/SendMovementReceivedNotificationHandler.ts), aislando las llamadas de red externas a correo y WhatsApp.
+    4. Se purificaron los casos de uso [`DispatchMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/DispatchMovement.ts) y [`ReceiveMovement.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveMovement.ts), reduciendo sus dependencias a la persistencia y al `eventBus`.
+    5. Se configuró el cableado en [`MovementRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/MovementRoutes.ts).
+  * **Severidad**: 🟡 **Media**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-015 (27/Oct) — Contaminación con Tipos `any` en Modelo de Dominio de Frontend (`movement.model.ts`)**
+  * **Síntoma / Defecto**: En `movement.model.ts`, las propiedades `originLocation`, `destinationLocation`, `responsible`, `receiver`, `activos` y `simCards` estaban tipadas con `any` y `any[]`, degradando la seguridad estática de TypeScript en toda la capa de traslados y reportes.
+  * **Solución**: Se sustituyeron los tipos débiles por los modelos formales de dominio ([`Location`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/locations/domain/models/location.model.ts), [`Responsable`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/responsables/domain/models/responsable.model.ts), [`Activo[]`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/models/activo.model.ts) y [`SimCard[]`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/sim-cards/domain/models/sim-card.model.ts)) en [`movement.model.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/domain/models/movement.model.ts), alineando y robusteciendo la tipificación en `Activo` y `Responsable`.
+  * **Severidad**: 🟡 **Media**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-016 (27/Oct) — Bypass de Caso de Uso en Endpoint de Auditoría de Documentos (`ActivoController.ts`)**
+  * **Síntoma / Defecto**: En `ActivoController.ts:L240`, el método `getAuditHistory` consultaba directamente la instancia `this.documentHistoryRepo.findByActivoId(id)` sin invocar un caso de uso específico de aplicación, violando la regla de capas de Clean Architecture.
+  * **Solución**:
+    1. Se creó el caso de uso formal [`GetActivoDocumentHistory.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/GetActivoDocumentHistory.ts) en la capa de aplicación.
+    2. Se refactorizó [`ActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts) eliminando la inyección de `IActivoDocumentHistoryRepository` y delegando en `getActivoDocumentHistoryUC.execute({ activoId })`.
+    3. Se actualizó [`ActivoRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/ActivoRoutes.ts) instanciando e inyectando `GetActivoDocumentHistory` en el controlador.
+  * **Severidad**: 🟢 **Baja**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+---
+
 ## 📝 Registro de Nuevas Novedades (Sesión Actual)
 
 *Anotar aquí cualquier incidencia o ajuste fino que detectemos durante la revisión de hoy:*
@@ -168,6 +292,22 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 | **FALLA-MOV-003** | 16/Oct | Movimientos | Desbordamiento de botones en tarjetas de movimiento (cuadrícula simétrica 3 cols) | `[x]` |
 | **FALLA-MOV-004** | 16/Oct | Movimientos | Modal fantasma superpuesto de fondo al abrir el enlace mágico de recepción | `[x]` |
 | **FALLA-MOV-005** | 16/Oct | Movimientos | Alerta de error in-modal y sincronización en guardado de soportes oficiales | `[x]` |
+| **FALLA-ARCH-001** | 27/Oct | Arquitectura Catálogos | Desacople de `catalogs.component.ts` (1.618 -> 208 líneas) en 3 subcomponentes | `[x]` |
+| **FALLA-ARCH-002** | 27/Oct | Formulario Movimientos | Desacople de `movement-create-form.component.ts` (1.998 -> 436 líneas) en 4 secciones | `[x]` |
+| **FALLA-ARCH-003** | 27/Oct | Modal Documentos | Desacople de `movement-document-modal.component.ts` (1.498 -> 678 líneas) con print service y 6 toolbars | `[x]` |
+| **FALLA-ARCH-004** | 27/Oct | Cajón Mantenimiento | Desacople de `maintenance-drawer.component.ts` (863 -> 156 líneas) en 4 subcomponentes | `[x]` |
+| **FALLA-ARCH-005** | 27/Oct | Dashboard General | Desacople de `dashboard.component.ts` (1.000 -> 152 líneas) en Banner, KPIs y Charts | `[x]` |
+| **FALLA-ARCH-006** | 27/Oct | Reportes y Auditoría | Desacople de `reports.component.ts` (936 -> 443 líneas) con export service y 5 subcomponentes | `[x]` |
+| **FALLA-ARCH-007** | 27/Oct | Cajón Activos | Desacople de `add-activo-drawer.component.ts` (734 -> 521 líneas) en 3 subcomponentes | `[x]` |
+| **FALLA-ARCH-008** | 27/Oct | Modal Acciones Mov. | Desacople de `movement-action-modal.component.ts` (640 -> 252 líneas) en 4 subcomponentes | `[x]` |
+| **FALLA-ARCH-009** | 27/Oct | Inventario General | Desacople de `inventory.component.ts` (633 -> 390 líneas) en 3 subcomponentes | `[x]` |
+| **FALLA-ARCH-010** | 27/Oct | Frontend Clean Arch | Inversión inversa en casos de uso (`HttpMaintenanceRepo`, `HttpCargoRepo`) | `[x]` |
+| **FALLA-ARCH-011** | 27/Oct | Frontend Clean Arch | `UpdateActivoUseCase` con `HttpClient` directo y URLs hardcodeadas | `[x]` |
+| **FALLA-ARCH-012** | 27/Oct | Frontend UI Transport | Fuga de transporte HTTP en componentes UI para carga de archivos | `[x]` |
+| **FALLA-ARCH-013** | 27/Oct | Backend DDD | Obsesión primitiva en dominio (Value Objects: Placa, ICCID, Money) | `[x]` |
+| **FALLA-ARCH-014** | 27/Oct | Backend Event-Driven | Desacople de notificaciones con Eventos de Dominio y EventBus | `[x]` |
+| **FALLA-ARCH-015** | 27/Oct | Frontend DDD Types | Contaminación con tipos `any` en relaciones de `movement.model.ts` | `[x]` |
+| **FALLA-ARCH-016** | 27/Oct | Backend Clean Arch | Bypass de caso de uso en endpoint de auditoría (`ActivoController.ts`) | `[x]` |
 
 ---
 
