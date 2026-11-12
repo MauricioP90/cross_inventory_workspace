@@ -22,6 +22,251 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 
 ## 🕒 2. Historial de Cambios Recientes
 
+### E. Plan de Trabajo: Detección Activa de Sabotaje (Permisos Revocados / GPS Apagado) y Adaptación de Plantilla Meta Wasapi (12/Nov/2026)
+* **Objetivo**: Detectar proactivamente cuando un operario intente burlar el monitoreo revocando permisos de ubicación en Android o apagando el interruptor de GPS, emitiendo de inmediato un latido de emergencia hacia el backend y disparando la alerta de WhatsApp reutilizando la plantilla oficial aprobada en Meta (`alerta_desviacion_inventario`) sin necesidad de solicitar nuevas aprobaciones a Meta/Facebook.
+* **Estado en Agente Móvil (`inventory-telemetry-agent`)**: ✅ **100% Implementado y Verificado** (Commit en rama `main` del agente móvil, APK compilado e instalado en dispositivo).
+  - La app monitorea activamente `hasLocationPermission()` (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`) y `isLocationEnabled()`.
+  - Si los permisos son revocados o el sensor es apagado, `SendHeartbeatUseCase` no falla silenciosamente: empaqueta un latido de alerta con `tamperingAlert: "PERMISOS_UBICACION_REVOCADOS"` o `"GPS_DESACTIVADO"`, adjuntando las últimas coordenadas GPS registradas en memoria segura y la dirección IP actual de la red Wi-Fi/4G.
+  - Como los permisos de red (`INTERNET` y `ACCESS_NETWORK_STATE`) no pueden ser revocados por el usuario en Android, la app garantiza la salida de la alerta hacia el servidor.
+
+---
+
+#### 📱 1. Adaptación de Diálogos sobre la Plantilla Aprobada en Meta (`alerta_desviacion_inventario`)
+
+La plantilla oficial de Meta tiene la siguiente estructura fija aprobada:
+```text
+¡ALERTA DE UBICACIÓN!
+• Monitoreo en Tiempo Real
+[Imagen de celular con advertencia]
+
+Sr(a). {{1}}, se ha detectado un encendido fuera del perímetro autorizado para el equipo:
+Placa {{2}}.
+📍 Sede Asignada: {{3}}
+📡 Ubicación Detectada: {{4}}
+🕒 Fecha/Hora: {{5}}
+Por favor verifique la ubicación física del dispositivo o repórtelo de inmediato con el área de Tecnología.
+
+[Ver en Google Maps]
+```
+
+Aprovechando que las 5 variables son dinámicas (`{{1}}` al `{{5}}`), se adaptan los diálogos según el tipo de evento:
+
+| Variable | 1. Desviación Fuera de Geocerca (Normal) | 2. Sabotaje: Permisos GPS Revocados | 3. Sabotaje: Interruptor GPS Apagado | 4. Sabotaje: GPS Simulado (Mock) |
+| :--- | :--- | :--- | :--- | :--- |
+| `{{1}}` (Destinatario) | `Mauricio Parra` | `Mauricio Parra` | `Mauricio Parra` | `Mauricio Parra` |
+| `{{2}}` (Activo y Placa) | `1528-003000 (Smart POS CS30)` | `1528-003000 (Smart POS CS30) ⚠️ [SABOTAJE DETECTADO]` | `1528-003000 (Smart POS CS30) ⚠️ [SENSOR APAGADO]` | `1528-003000 (Smart POS CS30) ⚠️ [GPS SIMULADO]` |
+| `{{3}}` (Sede Asignada) | `Terminal del Sur - Bogotá` | `Terminal del Sur - Bogotá` | `Terminal del Sur - Bogotá` | `Terminal del Sur - Bogotá` |
+| `{{4}}` (Ubicación Detectada) | `Terminal Villavicencio (a 75.4 km de su sede)` | `🚨 PERMISOS REVOCADOS EN DISPOSITIVO (Última IP: 192.168.1.155)` | `🚨 GPS APAGADO MANUALMENTE (Última IP: 192.168.1.155)` | `🚨 MOCK LOCATION FALSO: Lat 4.1500, Lng -73.6300` |
+| `{{5}}` (Fecha/Hora) | `05/11/2026, 11:48 AM` | `12/11/2026, 01:30 PM` | `12/11/2026, 01:30 PM` | `12/11/2026, 01:30 PM` |
+| **Botón CTA Maps** | Ubicación detectada fuera de sede | Última ubicación conocida registrada | Última ubicación conocida registrada | Coordenadas simuladas reportadas |
+
+##### 👁️ Vista Previa del Diálogo de WhatsApp al Detectar Sabotaje:
+```text
+¡ALERTA DE UBICACIÓN!
+• Monitoreo en Tiempo Real
+
+Sr(a). Mauricio Parra, se ha detectado un encendido fuera del perímetro autorizado para el equipo:
+Placa 1528-003000 (Smart POS CS30) ⚠️ [SABOTAJE DETECTADO].
+📍 Sede Asignada: Terminal del Sur - Bogotá
+📡 Ubicación Detectada: 🚨 PERMISOS REVOCADOS EN DISPOSITIVO (Última IP: 192.168.1.155)
+🕒 Fecha/Hora: 12/11/2026, 01:30 PM
+Por favor verifique la ubicación física del dispositivo o repórtelo de inmediato con el área de Tecnología.
+
+[Ver en Google Maps]
+```
+
+---
+
+#### 🛠️ 2. Pasos de Implementación para el Desarrollador en `inventory-node`
+
+*(Para ser ejecutado directamente por el desarrollador en el backend)*:
+
+##### Paso 1: Actualizar la interfaz de entrada del caso de uso
+* **Archivo**: [`src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts)
+* **Cambio en `RegisterDeviceHeartbeatInput`**:
+  ```typescript
+  export interface RegisterDeviceHeartbeatInput {
+      placa: string;
+      latitud: number;
+      longitud: number;
+      precisionMetros?: number;
+      bateriaNivel?: number;
+      bateriaCargando?: boolean;
+      redTipo?: string;
+      ipAddress?: string;
+      proveedor?: string;
+      isMock?: boolean;
+      tamperingAlert?: string; // 👈 Agregar campo opcional
+  }
+  ```
+
+##### Paso 2: Evaluar la alerta de sabotaje en la lógica del caso de uso
+* **Archivo**: [`src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts)
+* **Lógica**:
+  ```typescript
+  // Si el dispositivo reporta sabotaje explícito (permisos revocados, GPS apagado o Mock)
+  const isTampered = Boolean(input.tamperingAlert || input.isMock);
+
+  if (isTampered) {
+      status = 'CONTROVERSIA_UBICACION';
+      const motivo = input.tamperingAlert === 'PERMISOS_UBICACION_REVOCADOS'
+          ? 'PERMISOS_REVOCADOS'
+          : (input.tamperingAlert === 'GPS_DESACTIVADO' ? 'GPS_APAGADO' : 'MOCK_DETECTADO');
+
+      observaciones = `🚨 ALERTA DE SEGURIDAD: Intento de sabotaje (${motivo}) reportado por el dispositivo. IP: ${input.ipAddress || 'Desconocida'}.`;
+      // Forzar el disparo de la alerta de WhatsApp inmediatamente
+  }
+  ```
+
+##### Paso 3: Adaptar las variables en `WasapiNotificationService.ts`
+* **Archivo**: [`src/infrastructure/services/WasapiNotificationService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts)
+* **Ajuste en `sendUnauthorizedLocationAlert`**:
+  Permitir recibir opcionalmente `tamperingType?: string` e inyectar el texto correspondiente en `body_vars[1]` (`{{2}}`) y `body_vars[3]` (`{{4}}`):
+  ```typescript
+  let equipoDescFormatted = `Placa ${params.placa} (${params.equipoDesc})`;
+  let ubicacionDetectadaFormatted = `${params.detectedLocationName} (a ${params.distanceKm} km de su sede)`;
+
+  if (params.tamperingType === 'PERMISOS_UBICACION_REVOCADOS') {
+      equipoDescFormatted += ' ⚠️ [SABOTAJE DETECTADO]';
+      ubicacionDetectadaFormatted = `🚨 PERMISOS REVOCADOS EN DISPOSITIVO (Última IP: ${params.ipAddress || 'Local'})`;
+  } else if (params.tamperingType === 'GPS_DESACTIVADO') {
+      equipoDescFormatted += ' ⚠️ [SENSOR APAGADO]';
+      ubicacionDetectadaFormatted = `🚨 SENSOR GPS APAGADO MANUALMENTE (Última IP: ${params.ipAddress || 'Local'})`;
+  } else if (params.tamperingType === 'MOCK_LOCATION_DETECTED') {
+      equipoDescFormatted += ' ⚠️ [GPS SIMULADO]';
+      ubicacionDetectadaFormatted = `🚨 SIMULACIÓN MOCK GPS DETECTADA: ${params.reportedCoords}`;
+  }
+  ```
+
+---
+
+### D. Autenticación de Administración TI Centralizada (`inventory-node`) (12/Nov/2026) [COMPLETADA]
+* **Objetivo**: Evitar el secuestro de terminales (*Device Takeover*) centralizando la verificación de la clave técnica en el backend `inventory-node`. Si la clave de TI llega a filtrarse, el administrador la cambia en el servidor y de inmediato surte efecto en todas las terminales del país, sin riesgo de que un operario bloquee a TI.
+* **Estado**: ✅ **Implementada y Verificada al 100% bajo Clean Architecture**:
+  1. **Capa de Aplicación (Caso de Uso)**: Creado [`VerifyTelemetryAdminAuth.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/VerifyTelemetryAdminAuth.ts) con validación estricta de presencia de credencial y comparación contra `process.env.TELEMETRY_ADMIN_PASSWORD || 'FLM#Admin2026'`.
+  2. **Capa de Infraestructura (Controlador & Swagger)**: Implementado `verifyAdminAuth` en [`TelemetryController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/TelemetryController.ts) con anotaciones `@swagger` completas respondiendo `200 OK` (`authorized: true`), `401 Unauthorized` (`authorized: false`) o `400 Bad Request`.
+  3. **Ruta HTTP Segura**: Vinculada en [`TelemetryRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/TelemetryRoutes.ts) bajo `POST /api/telemetry/admin-auth` con middleware híbrido `deviceOrKeycloakAuth`.
+  4. **Variables de Entorno**: Registradas en [`.env`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env) y [`.env.example`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env.example) (`DEVICE_TELEMETRY_API_KEY` y `TELEMETRY_ADMIN_PASSWORD`).
+  5. **Verificación**: Ejecutada suite unitaria de validación automatizada confirmando respuestas 200, 401 y 400. Compilación limpia `tsc --noEmit` (0 errores). Commit: `54b2f68`.
+  6. **Persistencia en BD y Gestión Web en Catálogos ([`telemetria-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/telemetria-tab/telemetria-tab.component.ts))**:
+     - Migración TypeORM [`1783100000000-AddAdminPasswordToTelemetrySettings.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/migrations/1783100000000-AddAdminPasswordToTelemetrySettings.ts) agregando la columna `admin_password` a la tabla `telemetry_settings`.
+     - [`TypeORMActivoTelemetryRepository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMActivoTelemetryRepository.ts) y [`VerifyTelemetryAdminAuth.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/VerifyTelemetryAdminAuth.ts) conectados para consultar la clave persistida en base de datos de manera dinámica con fallback a `TELEMETRY_ADMIN_PASSWORD`.
+     - Campo visual interactivo en la pestaña **`📡 Telemetría y Geocerca`** de Catálogos con selector de visibilidad (icono de ojito corporativo SVG / ojo tachado) y guardado centralizado para que el Administrador pueda actualizar la clave de todas las terminales del país con un solo clic. Commits: `f2b8be5` (Backend) y `0f9e3da` (Frontend).
+* **Contrato de Integración**:
+  * **Método y Ruta**: `POST /api/telemetry/admin-auth`
+  * **Middleware**: `deviceOrKeycloakAuth` (requiere `X-Device-Api-Key` o sesión Keycloak).
+  * **Payload Solicitud (`JSON`)**:
+    ```json
+    {
+      "placa": "1528-007885",
+      "password": "FLM#Admin2026"
+    }
+    ```
+  * **Respuestas del Servidor**:
+    * `200 OK` (Credencial válida):
+      ```json
+      {
+        "authorized": true,
+        "message": "Autenticación administrativa autorizada."
+      }
+      ```
+    * `401 Unauthorized` (Credencial inválida):
+      ```json
+      {
+        "authorized": false,
+        "message": "Credencial administrativa inválida."
+      }
+      ```
+* **Pasos de Ejecución para el Desarrollador en `inventory-node`**:
+  1. **Configuración en `.env` y `.env.example`**:
+     * Agregar la variable de entorno corporativa:
+       ```env
+       TELEMETRY_ADMIN_PASSWORD=FLM#Admin2026
+       ```
+  2. **Actualizar `src/infrastructure/http/controllers/TelemetryController.ts`**:
+     * Implementar el método `verifyAdminAuth`:
+       ```typescript
+       public async verifyAdminAuth(req: Request, res: Response): Promise<Response> {
+           try {
+               const { password, placa } = req.body;
+               if (!password) {
+                   return res.status(400).json({
+                       authorized: false,
+                       message: 'El campo password es requerido.'
+                   });
+               }
+
+               const expectedPassword = process.env.TELEMETRY_ADMIN_PASSWORD || 'FLM#Admin2026';
+               if (password === expectedPassword) {
+                   return res.status(200).json({
+                       authorized: true,
+                       message: 'Autenticación administrativa autorizada.'
+                   });
+               }
+
+               return res.status(401).json({
+                   authorized: false,
+                   message: 'Credencial administrativa inválida.'
+               });
+           } catch (error: any) {
+               return res.status(500).json({
+                   authorized: false,
+                   message: 'Error interno validando credencial administrativa.',
+                   error: error.message
+               });
+           }
+       }
+       ```
+  3. **Vincular la Ruta en `src/infrastructure/http/routes/TelemetryRoutes.ts`**:
+     * Añadir la ruta protegida por el middleware de dispositivo:
+       ```typescript
+       telemetryRouter.post('/admin-auth', deviceOrKeycloakAuth, (req, res) => controller.verifyAdminAuth(req, res));
+       ```
+  4. **Verificación Rápida con cURL**:
+     ```bash
+     # Caso Éxito (200 OK)
+     curl -i -X POST http://localhost:3000/api/telemetry/admin-auth \
+       -H "Content-Type: application/json" \
+       -H "X-Device-Api-Key: flm-telemetry-secret-key-2026" \
+       -d '{"placa":"1528-007885","password":"FLM#Admin2026"}'
+
+     # Caso Rechazo (401 Unauthorized)
+     curl -i -X POST http://localhost:3000/api/telemetry/admin-auth \
+       -H "Content-Type: application/json" \
+       -H "X-Device-Api-Key: flm-telemetry-secret-key-2026" \
+       -d '{"placa":"1528-007885","password":"clave-falsa"}'
+     ```
+
+* **🔑 ¿Dónde y Cómo se Actualiza la Contraseña de las Terminales?**:
+  1. **Nivel 1 — Directo en el Servidor Backend (Operación Inmediata)**:
+     * **Ubicación**: Archivo [`.env`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env) en el backend `inventory-node`.
+     * **Variable**: `TELEMETRY_ADMIN_PASSWORD=TuNuevaContraseña2027`
+     * **Efecto Inmediato**: Al guardar el cambio en el `.env` y recargar el backend (`docker restart` o `pm2 reload`), **todas las terminales POS y smartphones del país exigen la nueva clave en su siguiente intento de login técnico**, dejando la clave anterior revocada al instante sin tener que tocar ningún dispositivo físico.
+  2. **Nivel 2 — Desde el Portal Web de Inventarios (Desde la Intranet)**:
+     * En el frontend web `inventory-angular`, dentro del módulo **Catálogos -> 📡 Telemetría y Geocerca**, el formulario de parámetros globales (`PUT /api/telemetry/settings`) puede incorporar el campo `"Contraseña Maestra de Terminales"`.
+     * Al guardarse en base de datos (`telemetry_settings`), el backend toma la clave de la base de datos con fallback al `.env`, permitiendo que el Administrador de TI cambie la clave directamente desde el navegador web sin necesidad de acceder a la consola o terminal del servidor.
+
+### C. Ecosistema de Telemetría: Agente Móvil Android (`inventory-telemetry-agent`) (10/Nov/2026)
+* **Repositorio Remoto Oficial**: Conectado y publicado en [`https://github.com/MauricioP90/inventory-telemetry-agent`](https://github.com/MauricioP90/inventory-telemetry-agent) (Rama: `main`, todo sincronizado y al día).
+* **Documento Puente Sincronizado**: [`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/AGENTE_TELEMETRIA_MOVIL.md).
+* **Hitos Culminados al 100% (Fases 0 a 5.3)**:
+  * **Fase 0**: Planeación, Arquitectura Limpia y Roles de Agentes.
+  * **Fase 1**: Gradle Kotlin DSL (`minSdk 29`, `targetSdk 35`), permisos en `AndroidManifest.xml` y `network_security_config.xml`.
+  * **Fase 2**: Capa de dominio puro, casos de uso, credenciales de seguridad de TI y persistencia cifrada (`SecureConfigRepository`).
+  * **Fase 3**: Proveedor de ubicación híbrido (`HybridLocationProvider` con soporte AOSP para terminales POS **Topwise T6D** y **Ciontek CS30**), detector Anti-Mock GPS, cliente `HttpTelemetryGateway` hacia `POST /api/telemetry/heartbeat` y [`GUIA_QA_PRUEBAS.md`](file:///home/tecnologia17/desarrollo/inventory-telemetry-agent/GUIA_QA_PRUEBAS.md).
+  * **Fase 4**: Demonio de arranque en frío `BootReceiver` (`BOOT_COMPLETED`) y `TelemetryWorker` (`WorkManager` con política de reintento exponencial y restricción `NetworkType.CONNECTED`).
+  * **Fase 5**: Interfaz gráfica corporativa (`MainActivity`), gestión escalonada de permisos y Gradle Wrapper 8.7 con Java 17 toolchain.
+  * **Fase 5.1**: Flujo de inspección visual en monitor de alta velocidad mediante `scrcpy` (60 FPS) + túnel inverso `adb reverse tcp:3000 tcp:3000` sin consumo excesivo de RAM.
+  * **Fase 5.2**: Camuflaje Anti-Tampering (*Security by Camouflage*): identidad camuflada a **`Servicios FLM`**, login corporativo oscuro con microbús de La Macarena, bloqueo total a operarios y panel técnico oculto.
+  * **Fase 5.3**: Blindaje Criptográfico SHA-256 + Salt (`FLM_TELEMETRY_SALT_2026_MACARENA`) para la credencial maestra `FLM#Admin2026`, protección activa contra fuerza bruta (bloqueo estricto de 300s tras 3 intentos fallidos), mensaje neutral de seguridad y suite de pruebas unitarias al 100%.
+* **Certificación E2E de Campo en Vivo**:
+  * Activo `1528-007885` probado en smartphone físico (Android 17).
+  * Coordenadas GPS en Bogotá (`4.70945, -74.06176`) vs Sede asignada en BD **ACACIAS** (`3.9866, -73.7645`).
+  * Desviación detectada: **86.87 km**. Estado: `CONTROVERSIA_UBICACION`. Alerta Meta Wasapi enviada exitosamente (`UUID: 9a54d1b8-c001-4efc-b4ea-b5e2e815b89b`).
+* **Instalador Compilado Disponible**:
+  * En PC: [`/home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk`](file:///home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk) *(18 MB)*.
+  * En teléfono celular: `/sdcard/Download/ServiciosFLM.apk`.
+
 ### A. Mapeo del Catálogo de Áreas (Backend & Frontend)
 * **Backend**:
   * Implementación de la entidad de dominio `Area` con reglas de validación en su constructor.
@@ -1064,6 +1309,108 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
     * **1 a la vez**: Cada tarea se aborda, implementa y valida de forma estrictamente unitaria.
     * **Cero Colapsos**: Validación obligatoria de build (`ng build --watch=false` y `tsc`) antes de dar por completado cada cambio.
     * **Alineación Continua con el Usuario**: Notificación explícita de cualquier potencial ajuste de comportamiento o flujo funcional antes de modificarlo.
+
+* **HHH. Diseño y Especificación Técnica: Módulo de Software, Versiones y Homologación de Modelos (28/Oct/2026)**:
+  * **Contexto y Necesidad del Negocio**:
+    * Se identificó la necesidad operativa de gestionar aplicaciones instaladas en hardware especializado (ej. aplicativo `Xone` en terminales POS Apollo con v0.01 y en CS10 con v1.02), donde cada versión requiere control de vigencia, trazabilidad de licencias e historial de actualizaciones.
+    * La solución debe ser estrictamente no invasiva para equipos que no admiten software (monitores, impresoras, muebles), evitando columnas nulas o campos forzados en la entidad central `Activo`.
+  * **Defensa del Lenguaje Ubicuo (DDD) y Coherencia de Nomenclatura**:
+    * Para evitar la ruptura de convenciones en el dominio, se preservó el concepto raíz del negocio `Activo` (no `Asset`), en perfecta simetría con `ActivoDocumentHistory`:
+      * `TipoActivo`: Se incorpora la bandera booleana `admiteSoftware` (por defecto `false`).
+      * `ModeloActivo`: Catálogo homologador de marcas y modelos para estandarizar la captura de activos en el inventario.
+      * `SoftwareApp`: Agregado raíz de aplicaciones corporativas (`id`, `nombre`, `descripcion`, `estado`).
+      * `SoftwareVersion`: Entidad de versiones vinculada a `SoftwareApp` (`version`, `esVigente`, `fechaLanzamiento`).
+      * `SoftwareVersionVO`: Value Object inmutable con motor de comparación decimal (`0.01 < 1.02`) para alertar sobre equipos desactualizados.
+      * `ActivoSoftwareHistory`: Entidad transaccional de auditoría (`activoId`, `softwareVersionId`, `licencia`, `fechaInstalacion`, `fechaRetiro`, `instaladoPor`, `observaciones`).
+  * **Plan de Implementación Aprobado por Fases (1 a la vez)**:
+    * **Fase 1: Catálogos y Homologación**:
+      * *Tarea 1.1 [COMPLETADA]*: Incorporado `admiteSoftware` en `TipoActivo` (entidad de dominio, migración en PostgreSQL, mapeador TypeORM y toggle/badge interactivo en `tipos-tab.component.ts`).
+      * *Tarea 1.2 [COMPLETADA]*: Implementado catálogo jerárquico `ModeloActivo` para homologar `marca` y `modelo` en cascada (entidad, tabla `modelos_activos`, endpoints CRUD `/api/modelos-activos`, modal maestro-detalle de Marcas/Modelos integrado directamente en `tipos-tab.component.ts` y selectores reactivos en cascada `Tipo -> Marca -> Modelo` en `add-activo-drawer.component.ts` con opción de texto libre y retrocompatibilidad total). ¡Fase 1 culminada al 100%!
+    * **Fase 2: Motor Backend de Software (DDD Puro)**:
+      * *Tarea 2.1 [COMPLETADA]*: Implementado Value Object inmutable `SoftwareVersionVO` con análisis semántico, normalización de prefijos y comparación numérica decimal exacta (`0.01 < 1.02`, `1.2 < 1.10`, `v2.0 == 2.0`).
+      * *Tarea 2.2 [COMPLETADA]*: Diseñadas y creadas en PostgreSQL las tablas `software_apps`, `software_versions` y `activo_software_history` con migración `1782800000000-CreateSoftwareTables.ts`, entidades de dominio TypeORM, mappers y repositorios (`TypeORMSoftwareAppRepository`, `TypeORMSoftwareVersionRepository`, `TypeORMActivoSoftwareRepository`).
+      * *Tarea 2.3 [COMPLETADA]*: Implementados 10 casos de uso puros (`CreateSoftwareApp`, `GetAllSoftwareApps`, `AddSoftwareVersion`, `GetAppVersions`, `SetVigenteVersion`, `InstallActivoSoftware`, `UpgradeActivoSoftware`, `RetireActivoSoftware`, `GetActivoInstalledSoftware`, `GetActivoSoftwareHistory`), controlador `SoftwareController` y router Express `/api/software` protegido con Keycloak. ¡Fase 2 culminada al 100%!
+    * **Fase 3: Integración Frontend UI / UX**:
+      * *Tarea 3.1 [COMPLETADA]*: Diseñada e integrada la pestaña **"Aplicativos"** en `/catalogs`. Implementados los modelos de dominio (`software.model.ts`), puerto abstracto (`SoftwareRepository`), adaptador (`HttpSoftwareRepository`), inyección de dependencias en `app.config.ts`, 10 casos de uso puros y el componente interactivo [`software-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/software-tab/software-tab.component.ts) con tarjetas visuales, registro modal de nuevas aplicaciones, modal de gestión de versiones, notas de lanzamiento y asignación interactiva de la versión oficial vigente (`⭐ VIGENTE OFICIAL`).
+      * *Tarea 3.2 [COMPLETADA]*: Desarrollado el subcomponente desacoplado [`activo-software-section.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/activo-components/activo-software-section.component.ts) e incrustado en [`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts), condicionado reactivamente a `admiteSoftware === true` (según `tipoActivo.admiteSoftware`). Cuenta con semáforo inteligente de versiones corporativas (🟢 Al día / 🟡 Desactualizado indicando versión requerida / 🔵 Beta), soporte de clave de licencia, instalación interactiva, actualización con histórico acumulativo, retiro con motivo y acordeón de trazabilidad de auditoría.
+      * *Tarea 3.3 [COMPLETADA]*: **Optimización UX y Auditoría Rápida de Software en Activos**:
+        * **Limpieza de Cabecera en Catálogos ([`catalogs.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/pages/catalogs/catalogs.component.ts))**: Retirado el botón superior redundante `+ Nuevo Aplicativo`, centralizando la acción exclusivamente en la cabecera contextual de la tarjeta de aplicativos.
+        * **Fila Desplegable / Acordeón en Tabla de Activos ([`inventory-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/components/inventory-table.component.ts))**: Selector interactivo `▼` / `▲` junto a la placa que despliega en la tabla un sub-panel con:
+          1. Tarjetas de Aplicativos Corporativos Instalados con su Semáforo en vivo (🟢 Al día, 🟡 Desactualizado con versión requerida en alerta pulsante, 🔵 Beta), fecha de instalación y clave de licencia.
+          2. Detalle de custodia (responsable asignado, cargo y área).
+          3. SIM Cards vinculadas con número y operador.
+          4. Acceso directo a abrir la ficha técnica completa o instalar software.
+        * **Reubicación Prioritaria en Drawer Lateral ([`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts))**: Elevada la sección de software a una posición inmediatamente visible tras los campos principales, eliminando la necesidad de scroll vertical prolongado.
+      * *Tarea 3.4 [COMPLETADA]*: **Soporte de Pre-asignación de Software al Crear Activos**:
+        * **Diagnóstico de Causa Raíz**: La condición de visualización en el drawer `@if (activo && admiteSoftware())` ocultaba la sección cuando se registraba un equipo nuevo (`activo === null`). Asimismo, el componente hijo [`activo-software-section.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/activo-components/activo-software-section.component.ts) dependía de `activo.id` para interactuar directamente con el backend.
+        * **Solución Implementada**:
+          1. **Modo Dual en Componente de Software**: `isCreationMode = computed(() => !this.activo)`. Si el activo aún no existe, el componente permite pre-seleccionar aplicaciones y versiones del catálogo, agregar licencia y notas, y mantener una lista reactiva en memoria con opción de retirar antes de guardar.
+          2. **Reactividad de Tipo**: Inyección de signal `selectedTipoId` en [`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts) para recalcular `admiteSoftware()` inmediatamente al seleccionar un tipo de dispositivo en el formulario de creación.
+          3. **Orquestación en Cascada al Guardar**: Tras la creación exitosa del activo en backend (`CreateActivoUseCase`), si existen aplicativos pre-seleccionados, el drawer ejecuta en paralelo las instalaciones mediante `InstallActivoSoftwareUseCase` y `forkJoin`, consolidando la retroalimentación al usuario en un único toast de confirmación. ¡Módulo de Software completado de punta a punta al 100%!
+      * *Tarea 3.5 [COMPLETADA]*: **Conexión Integral de `ModeloActivo` en `TipoActivo` y Cierre de Fugas Periféricas (29/Oct/2026)**:
+        * **Integración en Alta de Tipo ([`tipos-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/tipos-tab/tipos-tab.component.ts))**: Se incorporaron los campos de **Marca Inicial** y **Modelo Inicial** en el formulario de creación de un nuevo `TipoActivo`, encadenando automáticamente el registro del primer `ModeloActivo` y abriendo el modal de marcas/modelos tras guardar para evitar tipos sin modelos homologados. Se conectó `onModelosChanged()` y el badge reactivo con el conteo de modelos activos por cada tipo.
+        * **Conexión de `UpdateModeloUseCase` ([`tipo-modelos-modal.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/tipo-modelos-modal/tipo-modelos-modal.component.ts))**: Se habilitó la edición inline (`✎`) del nombre de cada modelo dentro de los chips agrupados por marca, conectando de extremo a extremo `UpdateModeloUseCase` (`PUT /api/modelos-activos/:id`).
+        * **Saneamiento Final de Clean Architecture en Presentación**: Se centralizaron `CatalogsRepository` y `NotificationRecipientRepository` en [`app.config.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.config.ts), se sustituyó `HttpActivoRepository` por `GetAllActivosUseCase` en el módulo de Mantenimiento, se usó `GetActivoInstalledSoftwareUseCase` en [`inventory-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/components/inventory-table.component.ts) y se eliminó la inyección directa de `HttpClient` en [`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts) (preservando intacto el flujo público sin sesión de [`magic-link-receive.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/magic-link/magic-link-receive.component.ts)).
+        * **Sincronización Total de Swagger OpenAPI 3.0 (`/api-docs`)**: Se actualizaron los esquemas globales en [`swagger-schemas.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/swagger-schemas.ts) (`TipoActivo.admiteSoftware`, `Location.tipo` con la nueva taxonomía `PUNTO_TI`/`OFICINA_PROPIA`/`CONTRATISTA`/`PROVEEDOR`, y los nuevos esquemas `ModeloActivo`, `SoftwareApp`, `SoftwareVersion`, `ActivoSoftwareHistory`, `InstalledSoftwareEvaluation`) y se agregaron las anotaciones `@swagger` en [`ModeloActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ModeloActivoController.ts) (4 endpoints), [`SoftwareController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/SoftwareController.ts) (10 endpoints), [`ActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts) (4 endpoints de tipos y auditoría) y [`LocationController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/LocationController.ts) (`GET /api/locations/reverse-geocode`).
+        * **Optimización y Consolidación de Endpoints REST (DDD vs CRUD)**:
+          1. **`SIM Cards` (`/api/sim-cards`)**: Reducido de 9 a **4 endpoints** en [`SIMCardRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/SIMCardRoutes.ts) y [`SIMCardController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/SIMCardController.ts), unificando filtros de `numero` e `iccid` por Query Params en `GET /api/sim-cards` y depurando las 5 rutas huérfanas (`POST /assign`, `PATCH /:id/desactivate`, `GET /numero/:numero`, `GET /iccid/:iccid`, `GET /count/responsible/:id`) y sus casos de uso sin uso HTTP.
+          2. **`Activos` (`/api/activos`)**: Retirado el endpoint huérfano `PATCH /api/activos/:placa/baja` y el método no montado `findByActivo` en [`ActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts), centralizando cualquier cambio de estado en el flujo validado de `PUT /api/activos/:placa` ([`UpdateActivo.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/activo/UpdateActivo.ts)).
+          3. **`Mantenimiento` (`/api/maintenance`)**: Unificados `GET /active` y `GET /history` en un único endpoint `GET /api/maintenance?scope=active|history&activoId=...` en [`MaintenanceController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/MaintenanceController.ts), [`MaintenanceRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/MaintenanceRoutes.ts) y [`http-maintenance.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/maintenance/infrastructure/adapters/http-maintenance.repository.ts) (reduciendo de 4 a **3 endpoints**).
+          4. **`Áreas`, `Cargos` y `Notificaciones`**: Retirado el endpoint huérfano `PATCH /api/areas/:id/inactive` en [`AreaRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/AreaRoutes.ts) y alineadas las rutas `@swagger` de `PATCH /api/cargos/{id}/toggle` y `PATCH /api/notification-recipients/{id}/toggle` con sus rutas reales en Express.
+
+* **III. Módulo de Telemetría de Arranque, Geocercas y Detección de Movimientos No Autorizados (29/Oct/2026)**:
+  * **Objetivo Operativo**:
+    * Recibir reportes automáticos de encendido (*Heartbeat*) desde dispositivos inteligentes habilitados (`admiteTelemetria === true`), evaluar en tiempo real si la ubicación física coincide con su sede asignada en el inventario, cruzar contra traslados activos o mantenimientos para evitar falsos positivos y disparar alertas automáticas por correo ante movimientos no autorizados.
+    *Proveer un centro de gobierno para el Administrador en **Catálogos → `📡 Telemetría y Geocerca`** donde pueda calibrar el radio de la geocerca, la ventana anti-spam y qué tipos de dispositivos admiten GPS de forma independiente a la gestión de software.
+  * **Backend (`inventory-node`)**:
+    * **Cálculo Geodésico de Haversine ([`Coordinates.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/value-objects/Coordinates.ts))**: Se enriqueció el Value Object con `distanceInKmTo()` e `isWithinRadiusKm()`.
+    * **Independencia de Bandera `admiteTelemetria` en `TipoActivo`**: Se agregó la columna `admite_telemetria` en [`TipoActivo.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/TipoActivo.ts), [`TipoActivoEntity.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/TipoActivoEntity.ts), [`TipoActivoMapper.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/mappers/TipoActivoMapper.ts) y [`ActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts) (`PATCH /api/activos/tipos/:id`), desacoplando los dispositivos que admiten control de versiones de software de aquellos móviles/portátiles que requieren geocerca GPS.
+    * **Dominio, Parámetros Globales y Eventos**:
+      * Entidad [`ActivoTelemetryLog.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/entities/ActivoTelemetryLog.ts) (`CONFORME`, `EN_TRANSITO_AUTORIZADO`, `CONTROVERSIA_UBICACION`, `SIN_COORDENADAS_SEDE`).
+      * Puerto [`IActivoTelemetryRepository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/repositories/IActivoTelemetryRepository.ts) con soporte para configuración persistente `TelemetrySettings` (`toleranceKm`, `cooldownHours`, `alertsEnabled`).
+      * Evento de Dominio [`UnauthorizedLocationDetectedDomainEvent.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/UnauthorizedLocationDetectedDomainEvent.ts) y su suscriptor [`SendUnauthorizedLocationAlertHandler.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/handlers/SendUnauthorizedLocationAlertHandler.ts).
+    * **Casos de Uso ([`RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts) y [`GetActivoTelemetry.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/GetActivoTelemetry.ts))**:
+      * Valida que el tipo de dispositivo tenga habilitado `admiteTelemetria` (con fallback compatible a `admiteSoftware`).
+      * Consulta dinámicamente en PostgreSQL los parámetros vigentes (`toleranceKm`, `cooldownHours`, `alertsEnabled`) configurados desde el panel de Catálogos.
+      * Identifica la sede de la empresa más cercana a las coordenadas reportadas.
+      * Verifica si una desviación fuera de la geocerca está amparada por un movimiento `EN_TRANSIT`/`PENDING` o estado `MANTENIMIENTO`.
+      * Aplica ventana *anti-spam* (*cooldown* configurable) antes de emitir `UnauthorizedLocationDetectedDomainEvent`.
+    * **Persistencia y API (`/api/telemetry`)**:
+      * Tablas `activo_telemetry_logs` y `telemetry_settings` ([`ActivoTelemetryLogEntity.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/entities/ActivoTelemetryLogEntity.ts), [`TypeORMActivoTelemetryRepository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/repositories/TypeORMActivoTelemetryRepository.ts) y migración [`1782900000000-CreateActivoTelemetryLogsTable.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/migrations/1782900000000-CreateActivoTelemetryLogsTable.ts)).
+      * Controlador [`TelemetryController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/TelemetryController.ts) y rutas [`TelemetryRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/TelemetryRoutes.ts) (`POST /heartbeat`, `GET /controversies`, `GET /activo/:placa`, `GET /settings`, `PUT /settings`) con autenticación híbrida (`X-Device-Api-Key` para el demonio de arranque del dispositivo o JWT de Keycloak) y documentación completa en Swagger.
+  * **Frontend (`inventory-angular`)**:
+    * **Pestaña de Gobierno `📡 Telemetría y Geocerca` en Catálogos ([`telemetria-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/telemetria-tab/telemetria-tab.component.ts) y [`catalogs.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/pages/catalogs/catalogs.component.ts))**:
+      1. **Calibración de Geocerca**: Slider e input numérico para ajustar el radio de tolerancia en kilómetros (`0.1 km` a `50 km`, con presets rápidos: *Urbano Estricto 0.5 km*, *Estándar 1.5 km*, *Metropolitano 3.0 km*, *Regional 5.0 km*), ventana anti-spam (`cooldownHours`) e interruptor maestro de alertas por correo (`alertsEnabled`).
+      2. **Matriz de Dispositivos Elegibles (`admiteTelemetria`)**: Lista interactiva de todos los `TipoActivo` con switch individual para activar o desactivar el monitoreo GPS de arranque por categoría de equipo, mostrando simultáneamente si admite software.
+      3. **Bandeja en Vivo de Controversias GPS**: Tabla en tiempo real con los últimos reportes de ubicación no autorizada, sede esperada vs. sede detectada, distancia de desviación en km y enlace directo a Google Maps.
+    * **Matriz de Notificaciones ([`notification-recipient.model.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/domain/models/notification-recipient.model.ts))**: Nuevo evento suscribible `MOVIMIENTO_NO_AUTORIZADO` (*Alerta GPS*).
+    * **Arquitectura Limpia en Inventario**: Creados [`telemetry.model.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/models/telemetry.model.ts), [`telemetry.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/domain/repositories/telemetry.repository.ts), [`http-telemetry.repository.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/infrastructure/adapters/http-telemetry.repository.ts) (registrado en [`app.config.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.config.ts)) y [`telemetry.use-cases.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/application/use-cases/telemetry.use-cases.ts).
+    * **Panel de Telemetría y Simulador en Tabla de Activos ([`inventory-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/components/inventory-table.component.ts))**: En la fila desplegable de los activos cuyo tipo tiene `admiteTelemetria`, se muestra el estado en vivo de la geocerca, enlace directo a Google Maps y botones de prueba rápida para administradores (`✅ Simular en Sede` y `🚨 Simular Controversia GPS`).
+  * **Fase 2 de Telemetría: Notificaciones WhatsApp (Wasapi / Meta) y Selector de Cargos (30/Oct/2026)**:
+    1. **Integración en [`WasapiNotificationService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts)**: Implementado `sendUnauthorizedLocationAlert()` apuntando a la variable de entorno `WASAPI_TELEMETRY_TEMPLATE_ID`. Si la plantilla o la clave aún no están configuradas, opera en modo de simulación segura en consola sin romper el flujo.
+    2. **Persistencia de Configuración WhatsApp en Base de Datos**: Migración TypeORM [`1783000000000-AddWhatsAppSettingsToTelemetry.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/persistence/typeorm/migrations/1783000000000-AddWhatsAppSettingsToTelemetry.ts) agregando `whatsapp_enabled`, `whatsapp_notify_custodian` y `whatsapp_cargo_ids` a la tabla `telemetry_settings`.
+    3. **Despacho Automático en Suscriptor de Eventos ([`SendUnauthorizedLocationAlertHandler.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/handlers/SendUnauthorizedLocationAlertHandler.ts))**: Evalúa en vivo si WhatsApp está activo. Si lo está, despacha en paralelo (`Promise.allSettled`) al custodio titular del activo (`responsible.telefono`) si está marcado, y a todos los funcionarios activos que pertenezcan a los `Cargo`s seleccionados por el administrador.
+    4. **Centro de Gobierno en Frontend ([`telemetria-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/telemetria-tab/telemetria-tab.component.ts))**:
+       - Switch independiente para activar/pausar WhatsApp.
+       - Toggle para activar/desactivar la notificación directa al custodio titular del equipo.
+       - Botón interactivo **`👥 Elegir Cargos`** que abre un modal con buscador en tiempo real sobre el catálogo de puestos de la empresa (`GetAllCargosUseCase`), permitiendo seleccionar masivamente los cargos autorizados a recibir alertas en su celular.
+    5. **Estado de Validación de Meta, Sincronización Wasapi y Entrega en Vivo (05/Nov/2026)**:
+       - **Plantilla Meta Aprobada**: La plantilla oficial de WhatsApp categoría `UTILITY` (`alerta_desviacion_inventario`) fue aprobada por Meta y sincronizada exitosamente en la consola de Wasapi.
+       - **Identificador Wasapi**: Wasapi asignó el UUID oficial `2bf3b48b-b426-4a2e-9442-3b38a35f606a` para el número corporativo `+57 320 8549090` (ID: `3701`).
+       - **Encabezado Multimedia y CTA**: Se configuró en [`WasapiNotificationService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts) el soporte de cabeceras de imagen dinámicas y botón CTA dinámico de coordenadas. Las URLs oficiales quedan parametrizadas por tipo de evento:
+         * **Despachos y Traslados**: `WASAPI_HEADER_IMAGE_URL=https://www.flotalamacarena.com/wp-content/uploads/2026/11/Logo_FLM.png`
+         * **Telemetría y Geocerca**: `WASAPI_TELEMETRY_HEADER_IMAGE_URL=https://www.flotalamacarena.com/wp-content/uploads/2026/11/monitoreo.jpeg`
+       - **Prueba Real en Vivo**: Se ejecutaron pruebas de despacho en vivo hacia el número de prueba del usuario `+57 319 395 7370`, retornando entregas exitosas confirmadas por la API de Wasapi (`sent: 1`, `wam_id: wamid.HBgMNTczMTkzOTU3MzcwFQIAERgSRjk1NjkyNzRFMzQ3RUVBOUJBAA==`) visualizando correctamente el nuevo banner de monitoreo.
+       - **Variables de Entorno Actualizadas**: Configuradas en [`.env`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env) y documentadas en [`.env.example`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env.example).
+  * **Fase 3: Dashboard Reactivo y Sub-filas Acordeón en Reportes (06/Nov/2026)**:
+    1. **Dashboard - Reactividad de Filtros en Banner y Gráficas ([`dashboard-banner.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/components/dashboard-banner.component.ts) y [`dashboard-charts.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/components/dashboard-charts.component.ts))**:
+       - Corrección de reactividad en `@Input()` de filtros de tipo y modelo transformándolos a `signal`s reactivos internos, permitiendo el filtrado dinámico del selector de modelos y el recálculo inmediato de métricas.
+       - Conexión de `stateDistributionByType` y `stateDistributionByModel` para contabilizar el espectro completo de estados de activos (`DISPONIBLE`, `ASIGNADO`, `EN_TRANSIT`, `MANTENIMIENTO`, `BAJA`, `RECHAZADO`), sincronizando el total real con los 16 activos existentes.
+    2. **Módulo de Reportes - Sub-filas Acordeón On-Demand ([`reports-movements-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/components/reports-movements-table.component.ts) y [`reports-mantenimientos-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/components/reports-mantenimientos-table.component.ts))**:
+       - Implementación del patrón de acordeón para notas extensas y justificaciones de traslados: vista previa compacta con botón de flecha minimalista (`▼` / `▲`) idéntico al módulo de Activos, que expande una sub-fila estilizada con contenedor legible `whitespace-pre-wrap`, fecha de registro y badges identificadores.
+       - Despliegue de ficha técnica completa para mantenimientos cerrados, estructurando diagnóstico, acciones realizadas, repuestos utilizados, motivos de escalación y referencia de orden de servicio sin saturar ni desalinear la cuadrícula principal.
+    3. **Especificación y Documento Puente del Agente Móvil de Telemetría ([`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/AGENTE_TELEMETRIA_MOVIL.md))**:
+       - Definición de arquitectura desacoplada en `/home/tecnologia17/desarrollo/inventory-telemetry-agent` (Kotlin nativo, compatibilidad dual Android 11+ a Android 17, enrolamiento protegido por PIN de TI y disparadores `BOOT_COMPLETED` + `WorkManager`).
 
 ---
 

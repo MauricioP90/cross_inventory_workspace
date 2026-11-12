@@ -12,8 +12,8 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 
 | Indicador | Cantidad |
 | :--- | :---: |
-| **Total Novedades Registradas** | 29 |
-| ✅ **Resueltas y Verificadas** | 29 |
+| **Total Novedades Registradas** | 35 |
+| ✅ **Resueltas y Verificadas** | 35 |
 | ⏳ **En Revisión / Pruebas** | 0 |
 | ❌ **Pendientes / Abiertas** | 0 |
 
@@ -274,6 +274,24 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
   * **Severidad**: 🟢 **Baja**.
   * **Estado**: ✅ **Resuelto y Verificado**.
 
+- [x] **FALLA-ARCH-017 (29/Oct) — Desconexión Parcial de `ModeloActivo` al Crear un Nuevo `TipoActivo` y `UpdateModeloUseCase` Huérfano**
+  * **Síntoma / Defecto**: Al integrar la administración de Marcas y Modelos dentro de `TipoActivo`, el formulario de creación de un nuevo Tipo solo guardaba el nombre y `admiteSoftware`, dejando el nuevo tipo con `0` modelos. Adicionalmente, `onModelosChanged()` estaba vacío (sin actualizar conteos en la tabla) y `UpdateModeloUseCase` no estaba conectado en el modal de modelos.
+  * **Solución**:
+    1. En [`tipos-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/tipos-tab/tipos-tab.component.ts), se integraron los campos de **Marca Inicial** y **Modelo Inicial** en el alta de un nuevo Tipo, encadenando la creación del primer `ModeloActivo` y abriendo automáticamente el modal de gestión (`openModelosModal(created)`).
+    2. Se conectó `GetAllModelosUseCase` y `onModelosChanged()` para mostrar en tiempo real el badge con el conteo de modelos homologados por tipo en la tabla.
+    3. En [`tipo-modelos-modal.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/tipo-modelos-modal/tipo-modelos-modal.component.ts), se conectó [`UpdateModeloUseCase`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/application/use-cases/update-modelo.use-case.ts) habilitando la edición inline (`✎`) de cada chip de modelo.
+  * **Severidad**: 🟡 **Media**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
+- [x] **FALLA-ARCH-018 (29/Oct) — Fugas Periféricas de Adaptadores HTTP en Componentes de Mantenimiento, Catálogos y Cajón de Activos**
+  * **Síntoma / Defecto**: Los componentes de mantenimiento (`maintenance-list`, `maintenance-drawer`, `maintenance-create-form`) inyectaban directamente `HttpActivoRepository`; `tipos-tab` y `notificaciones-tab` importaban `HttpCatalogsRepository` y `HttpNotificationRecipientRepository` localmente; `inventory-table` inyectaba `SoftwareRepository` en lugar del caso de uso; y `add-activo-drawer` conservaba `HttpClient` directo para consultar historiales.
+  * **Solución**:
+    1. Se centralizaron `CatalogsRepository` y `NotificationRecipientRepository` en [`app.config.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.config.ts), retirando las importaciones de infraestructura de las pestañas de catálogos.
+    2. Se reemplazó `HttpActivoRepository` por [`GetAllActivosUseCase`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/application/use-cases/get-all-activos.use-case.ts) en los 3 componentes de mantenimiento y `SoftwareRepository` por `GetActivoInstalledSoftwareUseCase` en [`inventory-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/inventory/presentation/components/inventory-table.component.ts).
+    3. Se retiró `HttpClient` de [`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts), delegando en `MaintenanceUseCases.getHistory()` y `ActivoRepository.getAuditHistory()` (manteniendo intacto el portal público `MagicLinkReceiveComponent` por su naturaleza sin sesión de Keycloak).
+  * **Severidad**: 🟢 **Baja-Media**.
+  * **Estado**: ✅ **Resuelto y Verificado**.
+
 ---
 
 ## 📝 Registro de Nuevas Novedades (Sesión Actual)
@@ -308,6 +326,12 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 | **FALLA-ARCH-014** | 27/Oct | Backend Event-Driven | Desacople de notificaciones con Eventos de Dominio y EventBus | `[x]` |
 | **FALLA-ARCH-015** | 27/Oct | Frontend DDD Types | Contaminación con tipos `any` en relaciones de `movement.model.ts` | `[x]` |
 | **FALLA-ARCH-016** | 27/Oct | Backend Clean Arch | Bypass de caso de uso en endpoint de auditoría (`ActivoController.ts`) | `[x]` |
+| **FALLA-ARCH-017** | 29/Oct | Catálogos Modelos | Conexión integral de `ModeloActivo` al crear `TipoActivo`, conteo en vivo y edición inline (`UpdateModeloUseCase`) | `[x]` |
+| **FALLA-ARCH-018** | 29/Oct | Frontend Clean Arch | Erradicación de adaptadores HTTP directos en Mantenimiento, Catálogos y Drawer de Activos (preservando Magic Link público) | `[x]` |
+| **FALLA-NOTIF-001** | 05/Nov | Notificaciones WhatsApp | Sincronización de plantilla de telemetría Meta-Wasapi, soporte de cabeceras multimedia diferenciadas (Logo vs Monitoreo) y validación en vivo | `[x]` |
+| **FALLA-DASH-001** | 06/Nov | Dashboard Métricas | Reactividad de filtros de Banner (tipo y modelo) y sincronización con distribución total de estados en gráficas | `[x]` |
+| **FALLA-REP-001** | 06/Nov | Reportes UX/UI | Sub-filas expandibles (acordeón on-demand) para notas de movimientos y ficha técnica de mantenimientos sin saturar la cuadrícula | `[x]` |
+| **FALLA-TEL-001** | 12/Nov | Telemetría / Seguridad | Centralización de autenticación administrativa de TI en backend (`POST /api/telemetry/admin-auth`) con caso de uso DDD | `[x]` |
 
 ---
 

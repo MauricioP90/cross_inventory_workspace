@@ -25,11 +25,14 @@ El backend del sistema está construido sobre una arquitectura fuertemente tipad
 La carpeta `src/` está organizada meticulosamente siguiendo principios de arquitectura limpia:
 
 * **Capa de Dominio (`src/domain/`)**:
-  - Contiene las entidades puras de negocio (`Activo`, `SIMCard`, `Location`, `Responsible`, `TipoActivo`, `Movement` y `MaintenanceReport`).
+  - Contiene las entidades puras de negocio (`Activo`, `SIMCard`, `Location`, `Responsible`, `TipoActivo`, `ModeloActivo`, `SoftwareApp`, `SoftwareVersion`, `ActivoSoftwareHistory`, `ActivoDocumentHistory`, `Movement` y `MaintenanceReport`).
+  - **Value Objects Inmutables (`src/domain/value-objects/`)**: `Placa`, `ICCID`, `Money`, `Coordinates` y `SoftwareVersionVO` (con motor de comparación semántica/decimal `0.01 < 1.02` para control de vigencia de aplicativos).
+  - **Eventos de Dominio (`src/domain/events/`)**: `IDomainEvent`, `IEventBus`, `MovementDispatchedDomainEvent` y `MovementReceivedDomainEvent` para desacoplar las notificaciones externas del ciclo transaccional.
   - **`Movement`**: Modela el traslado de activos entre ubicaciones, incluyendo la auditoría de novedades o rechazos y tipos de traslados locales como `INGRESO_MANTENIMIENTO` y `SALIDA_MANTENIMIENTO`.
   - **`MaintenanceReport`**: Modela el ciclo de vida de una ficha de mantenimiento (con estados `PENDIENTE_DIAGNOSTICO`, `EN_PROCESO`, `REQUIERE_AUTORIZACION`, `ENVIADO_PROVEEDOR` y `CERRADO`).
+  - **`SoftwareApp`, `SoftwareVersion` y `ActivoSoftwareHistory`**: Modelan el catálogo de aplicativos corporativos, sus versiones oficiales vigentes y la trazabilidad de instalaciones, actualizaciones y retiros en activos que admiten software (`TipoActivo.admiteSoftware = true`).
   - Define reglas de validación en los constructores de dominio para prevenir estados de datos inconsistentes (por ejemplo, obligatoriedad del Técnico Responsable para modalidad `INTERNO` o del Proveedor de Servicio para modalidad `EXTERNO`).
-  - Define interfaces de repositorio (`IActivoRepository`, `IMovementRepository`, `IMaintenanceReportRepository`, etc.) para desacoplar el negocio del mecanismo de almacenamiento.
+  - Define interfaces de repositorio (`IActivoRepository`, `IModeloActivoRepository`, `ISoftwareAppRepository`, `ISoftwareVersionRepository`, `IActivoSoftwareRepository`, `IMovementRepository`, `IMaintenanceReportRepository`, etc.) para desacoplar el negocio del mecanismo de almacenamiento.
 
 * **Capa de Aplicación (`src/application/`)**:
   - Alberga los Casos de Uso del negocio (ej. `CreateActivo`, `DarDeBajaActivo`, `RegisterMovement`, `DispatchMovement`, `ReceiveMovement`, `RejectMovement`, `CancelMovement`, `CreateMaintenanceReport`, `UpdateMaintenanceReport`).
@@ -67,13 +70,14 @@ La interfaz del usuario es una Single Page Application (SPA) moderna, fluida y c
   - `dashboard-charts.component.ts`: Gráficas analíticas de inventario apilado, mantenimientos y bajas históricas con drill-down interactivo.
 * **Inventario (`/products`)**: Control integral de hardware y dispositivos, completamente modularizado:
   - `inventory-filter-bar.component.ts`: Barra de búsqueda predictiva con debounce reactivo de 300ms, filtros de sede, tipo y estado, y barra contextual de filtros aplicados.
-  - `inventory-table.component.ts`: Tabla reactiva de hardware con badges hipervinculados a `/movements` o `/maintenance` según el estado operacional del equipo, precio de compra condicional (rol Admin) y acción de edición.
+  - `inventory-table.component.ts`: Tabla reactiva de hardware con fila desplegable (acordeón `▼` / `▲`) para auditoría rápida de aplicativos instalados (con semáforo de vigencia en vivo), custodio y SIM Cards vinculadas, badges hipervinculados a `/movements` o `/maintenance` según el estado operacional del equipo, precio de compra condicional (rol Admin) y acción de edición.
   - `inventory-pagination.component.ts`: Paginador con conteo de registros, selector de filas por página (5, 10, 25, 50) y botones de navegación.
-  - `add-activo-drawer.component.ts`: Cajón lateral modularizado en subcomponentes: `activo-factura-section.component.ts` (subida asíncrona a MinIO y justificación obligatoria de auditoría ante cambios contables), `activo-maintenance-trigger.component.ts` (apertura de ficha técnica) y `activo-history-section.component.ts` (línea cronológica de mantenimientos y traza de facturas previas).
+  - `add-activo-drawer.component.ts`: Cajón lateral con selectores homologados en cascada (`Tipo -> Marca -> Modelo`) y modularizado en 4 subcomponentes: `activo-software-section.component.ts` (instalación, actualización, retiro y pre-asignación de software en modo creación con semáforo de versiones), `activo-factura-section.component.ts` (subida asíncrona a MinIO y justificación obligatoria de auditoría ante cambios contables), `activo-maintenance-trigger.component.ts` (apertura de ficha técnica) y `activo-history-section.component.ts` (línea cronológica de mantenimientos y traza de facturas previas).
 * **Catálogos Organizacionales (`/catalogs`)**: Módulo administrativo de alta cohesión estructurado en subcomponentes especializados por pestaña:
-  - `tipos-tab.component.ts`: Normalización Title Case y validación insensible a mayúsculas para tipos de activo.
+  - `tipos-tab.component.ts` & `tipo-modelos-modal.component.ts`: Normalización Title Case, validación insensible a mayúsculas, switch de soporte de software (`admiteSoftware`), registro de marca/modelo inicial al crear el tipo y modal maestro-detalle para homologación de Marcas y Modelos (alta, edición inline y baja) con conteo reactivo.
   - `notificaciones-tab.component.ts`: Matriz reactiva de destinatarios de correo y suscripción por chips/eventos de negocio.
   - `cargos-tab.component.ts`: Catálogo de cargos y puestos corporativos de Flota La Macarena.
+  - `software-tab.component.ts`: Catálogo de aplicativos corporativos, historial de versiones, notas de lanzamiento y asignación de la versión oficial vigente (`⭐ VIGENTE OFICIAL`).
 * **Movimientos / Traslados (`/movements`)**: Sistema logístico desacoplado en componentes de alta especialización:
   - **Orquestador Principal ([movements.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/pages/movements/movements.component.ts))**: Control de estados globales (`PENDING`, `DISPATCHED`, `RECEIVED`, `CANCELLED`).
   - **Formulario Seccionado ([movement-create-form.component.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-create-form/movement-create-form.component.ts))**: Dividido en subcomponentes de activos (`movement-activo-section`), SIM cards (`movement-sim-section`), destinatarios (`movement-recipients-section`) y subida de soportes (`movement-document-upload`).
@@ -126,6 +130,8 @@ El archivo `schema_pgmodeler.sql` y las entidades de persistencia de TypeORM def
 * **`movements`**: Bitácora de traslados con `type` (18 tipos de movimiento logísticos y locales de SIM), sedes de origen y destino, responsable emisor y receptor, área destino, tokens seguros para recepción pública (`magic_link_token`), traza de auditoría de novedades o cancelaciones y **3 soportes documentales independientes** (`document_url` para Comodato/Acta inicial, `evidence_url` para Guía de Despacho y `received_evidence_url` para Soporte de Recepción).
 * **`maintenance_reports`**: Fichas técnicas asociadas a un activo con su modalidad, tipo, estado actual, diagnóstico inicial, acciones realizadas, repuestos usados, costos asociados y bitácora de fechas (apertura, diagnóstico, escalación, cierre).
 * **`activo_document_history`**: Tabla de auditoría forense inmutable que registra las modificaciones a facturas y precios de compra de los activos, guardando el valor anterior, el valor nuevo, usuario de Keycloak y justificación obligatoria.
+* **`modelos_activos`**: Catálogo jerárquico de marcas y modelos homologados vinculados a cada `tipo_activo` (`tipo_activo_id`, `marca`, `modelo`, `estado`).
+* **`software_apps`**, **`software_versions`** & **`activo_software_history`**: Esquema relacional para el control de aplicaciones corporativas, sus versiones (con bandera `es_vigente`) y el historial transaccional de instalaciones, actualizaciones y retiros de software por cada activo.
 
 ---
 
