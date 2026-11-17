@@ -4,11 +4,29 @@ Este archivo sirve como puente de conocimiento para que la nueva sesión del asi
 
 ---
 
-## 🚀 1. Estado Actual del Sistema
+## 🚀 1. Estado Actual del Sistema y Despliegue en Servidor
 
-Ambos proyectos se encuentran en un estado totalmente funcional y estable:
-* **Backend (`inventory-node`):** Compila al 100% sin errores (`npx tsc --noEmit` exitoso). Conexión a PostgreSQL mapeada y probada mediante TypeORM.
-* **Frontend (`inventory-angular`):** Compila y construye correctamente para producción (`npm run build` / `ng build` exitoso). Reactividad basada en Angular 21 Signals y TailwindCSS v4.
+### 🖥️ Servidor de Producción (`svcoinv`) - Estado del Despliegue (Pausado 13/Nov/2026)
+* **Acceso**: `user180@svcoinv` en `~/desarrollo/cross_Inventory`
+* **Herramientas Instaladas y Validadas**:
+  - Node.js `v22.23.5`
+  - Git `2.53.0`
+  - pnpm `12.18.0`
+  - PM2 `7.1.2`
+  - Nginx `1.28.3`
+* **Carpetas del Proyecto**:
+  - `~/desarrollo/cross_Inventory/inventory-node` (Dependencias `pnpm install` listas)
+  - `~/desarrollo/cross_Inventory/inventory-angular`
+* **📍 Dónde se Retoma el Martes**:
+  - **Paso 2**: Completar el archivo `~/desarrollo/cross_Inventory/inventory-node/.env` con los datos de conexión de producción:
+    * PostgreSQL: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
+    * Keycloak: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`.
+    * Storage S3: `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`.
+  - **Paso 3**: Correr migraciones de base de datos (`npm run migration:run`).
+  - **Paso 4**: Compilar e iniciar Backend con PM2 (`npm run build && pm2 start dist/index.js --name "inventory-backend" && pm2 save`).
+  - **Paso 5**: Configurar `environment.prod.ts` en `inventory-angular` con la URL de Keycloak de producción.
+  - **Paso 6**: Compilar Frontend (`pnpm install && npm run build`).
+  - **Paso 7**: Configurar Nginx para servir el Frontend y el proxy `/api/`.
 
 ---
 

@@ -332,6 +332,8 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 | **FALLA-DASH-001** | 06/Nov | Dashboard Métricas | Reactividad de filtros de Banner (tipo y modelo) y sincronización con distribución total de estados en gráficas | `[x]` |
 | **FALLA-REP-001** | 06/Nov | Reportes UX/UI | Sub-filas expandibles (acordeón on-demand) para notas de movimientos y ficha técnica de mantenimientos sin saturar la cuadrícula | `[x]` |
 | **FALLA-TEL-001** | 12/Nov | Telemetría / Seguridad | Centralización de autenticación administrativa de TI en backend (`POST /api/telemetry/admin-auth`) con caso de uso DDD | `[x]` |
+| **FALLA-SEC-001** | 17/Nov | Backend / TypeScript | Error TS7006 en Express 5 por sobrecarga de tipos al retornar `RequestHandler[]` en `requireRoles`. Resuelto encapsulando `protect()` dentro de una sola función `RequestHandler`. | `[x]` |
+| **FALLA-SEC-002** | 17/Nov | Backend / Almacenamiento | Límite global `express.json({ limit: '2mb' })` rechazaba cargas Base64 de 10 MB antes de llegar al controlador. Resuelto con middleware dinámico que eleva el límite a 15 MB exclusivamente para `/api/files/upload` y `/receive`. | `[x]` |
 
 ---
 

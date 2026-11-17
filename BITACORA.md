@@ -22,6 +22,39 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 
 ## 🕒 2. Historial de Cambios Recientes
 
+### F. Migración y Despliegue en Servidor de Producción (`svcoinv`) (13/Nov/2026) [EN PAUSA - RETOMA EL MARTES]
+* **Servidor**: `user180@svcoinv`
+* **Directorio de Trabajo**: `~/desarrollo/cross_Inventory`
+* **Arquitectura de Despliegue Definida**:
+  - Servidor de Aplicaciones Web ligero (sin Docker local ni bases de datos locales).
+  - Conexión directa a servicios corporativos de producción: **PostgreSQL remoto**, **Keycloak SSO corporativo** y **Almacenamiento S3**.
+* **Estado de Avance (Viernes 13/Nov/2026)**:
+  1. ✅ **Software Base del SO Instalado y Verificado al 100%**:
+     - Node.js `v22.23.5` (LTS)
+     - pnpm `12.18.0`
+     - PM2 `7.1.2` (Demonio inicializado)
+     - Nginx `1.28.3`
+     - Git `2.53.0`
+  2. ✅ **Estructura de Repositorios**: Clonados exitosamente en `~/desarrollo/cross_Inventory`:
+     - `inventory-node`
+     - `inventory-angular`
+  3. ✅ **Dependencias Backend**: `pnpm install` ejecutado con éxito en `inventory-node`.
+  4. ⏸️ **Punto de Pausa (Paso 2 - Variables de Entorno)**:
+     - El archivo `.env` fue copiado desde `.env.example` en `~/desarrollo/cross_Inventory/inventory-node/.env`.
+     - **Pendiente para el martes**: Ingresar las credenciales oficiales de producción:
+       * `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` (PostgreSQL de producción).
+       * `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` (Keycloak de producción).
+       * `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET` (S3).
+* **Hoja de Ruta Inmediata para el Martes**:
+  1. Guardar credenciales en `~/desarrollo/cross_Inventory/inventory-node/.env`.
+  2. Ejecutar migraciones TypeORM: `npm run migration:run`.
+  3. Compilar e iniciar Backend con PM2: `npm run build && pm2 start dist/index.js --name "inventory-backend" && pm2 save`.
+  4. Configurar URL de Keycloak en `~/desarrollo/cross_Inventory/inventory-angular/src/environments/environment.prod.ts`.
+  5. Instalar y compilar Frontend: `cd ../inventory-angular && pnpm install && npm run build`.
+  6. Configurar Nginx (`/etc/nginx/sites-available/inventario`) para servir el frontend y proxiar `/api/` al puerto 3000.
+
+---
+
 ### E. Plan de Trabajo: Detección Activa de Sabotaje (Permisos Revocados / GPS Apagado) y Adaptación de Plantilla Meta Wasapi (12/Nov/2026)
 * **Objetivo**: Detectar proactivamente cuando un operario intente burlar el monitoreo revocando permisos de ubicación en Android o apagando el interruptor de GPS, emitiendo de inmediato un latido de emergencia hacia el backend y disparando la alerta de WhatsApp reutilizando la plantilla oficial aprobada en Meta (`alerta_desviacion_inventario`) sin necesidad de solicitar nuevas aprobaciones a Meta/Facebook.
 * **Estado en Agente Móvil (`inventory-telemetry-agent`)**: ✅ **100% Implementado y Verificado** (Commit en rama `main` del agente móvil, APK compilado e instalado en dispositivo).
@@ -1411,6 +1444,35 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
        - Despliegue de ficha técnica completa para mantenimientos cerrados, estructurando diagnóstico, acciones realizadas, repuestos utilizados, motivos de escalación y referencia de orden de servicio sin saturar ni desalinear la cuadrícula principal.
     3. **Especificación y Documento Puente del Agente Móvil de Telemetría ([`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/AGENTE_TELEMETRIA_MOVIL.md))**:
        - Definición de arquitectura desacoplada en `/home/tecnologia17/desarrollo/inventory-telemetry-agent` (Kotlin nativo, compatibilidad dual Android 11+ a Android 17, enrolamiento protegido por PIN de TI y disparadores `BOOT_COMPLETED` + `WorkManager`).
+
+### O. Plan Integral de Blindaje y Seguridad de Software (17/Nov/2026)
+* **Auditoría Forense y Plan de Trabajo**:
+  * Elaboración del documento rector de auditoría [[INFORME_AUDITORIA_SEGURIDAD.md](file:///home/tecnologia17/.gemini/antigravity/brain/97803a81-c20a-4cdd-95c9-1f4064bafe84/INFORME_AUDITORIA_SEGURIDAD.md)] evaluando 16 vectores de riesgo OWASP / DevSecOps.
+  * Aprobación e implementación completa de las 4 fases de remediación:
+* **Fase 1: Control de Acceso Estricto (RBAC) y Seguridad en Credenciales**:
+  * **Criptografía Robusta ([`PasswordHasher.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/security/PasswordHasher.ts))**: Implementación de algoritmo `scrypt` nativo con `scryptSync` y comparación en tiempo constante `timingSafeEqual`. Formato `scrypt$<salt_hex>$<hash_hex>` con migración transparente para contraseñas legadas.
+  * **Protección de Contraseña Maestra de Telemetría**: El frontend de Angular ([`telemetria-tab.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/catalogs/presentation/components/telemetria-tab/telemetria-tab.component.ts)) implementa patrón *Write-Only* con badge `🔒 Protegida con Hash`, omitiendo la exposición de la clave en respuestas JSON de la API. En base de datos se almacena exclusivamente el hash criptográfico.
+  * **Middleware RBAC Granular ([`RoleMiddleware.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/middleware/RoleMiddleware.ts))**: Función `requireRoles(...allowedRoles)` con extracción case-insensitive de roles desde `realm_access` y `resource_access`, blindando endpoints administrativos en 14 rutas clave.
+  * **Swagger Protegido**: `/api-docs` y `/api-docs.json` ([`swagger.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/swagger.ts)) restringidos exclusivamente a usuarios con rol `admin`.
+  * **Intercepción HTTP en Angular ([`app.config.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/app.config.ts))**: Expresión regular ajustada a `/^(https?:\/\/[^/]+)?\/api(\/.*)?$/i` para garantizar inyección del JWT en producción detrás de Nginx reverse proxy.
+* **Fase 2: Rate Limiting, Cabeceras HTTP y Blindaje de Sesiones/CORS**:
+  * **Rate Limiting por Ventana Deslizante ([`RateLimitMiddleware.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/middleware/RateLimitMiddleware.ts))**:
+    * `adminAuthRateLimiter`: 5 req / 15 min contra ataques de fuerza bruta en enrolamiento del agente móvil.
+    * `magicLinkRateLimiter`: 25 req / 15 min contra escaneo o fuerza bruta de tokens de traslado.
+    * `apiGeneralRateLimiter`: 300 req / 15 min para el consumo general de la API.
+  * **Cabeceras de Seguridad ([`SecurityHeadersMiddleware.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/middleware/SecurityHeadersMiddleware.ts))**: Inyección de `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` y `Strict-Transport-Security` en producción.
+  * **Endurecimiento de Servidor Express ([`index.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/index.ts))**: Deshabilitado `x-powered-by`, configurado `trust proxy 1`, cookies de sesión endurecidas (`name: 'flm.sid'`, `httpOnly: true`, `sameSite: 'lax'`, `secure` dinámico) y límites selectivos de body parser (`2mb` general / `15mb` exclusivo para endpoints de carga de archivos).
+* **Fase 3: Carga Segura de Archivos, Magic Bytes, TTL de 7 Días y Sanitización XSS**:
+  * **Validador de Archivos ([`FileSecurityValidator.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/FileSecurityValidator.ts))**: Límite estricto estandarizado a 10 MB, lista blanca de carpetas (`facturas`, `actas`, `soportes`, `evidencias`, `mantenimientos`), lista blanca de extensiones (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.webp`) y verificación binaria de cabeceras (*Magic Bytes*) para impedir binarios camuflados.
+  * **Anti-Path Traversal**: Aplicado en [`LocalDiskStorageAdapter.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/LocalDiskStorageAdapter.ts) garantizando contención absoluta dentro del directorio `/uploads`.
+  * **Vigencia Máxima de Enlaces Mágicos (7 Días / 168 Horas)**: Método de dominio `Movement.isMagicLinkExpired(168)` integrado en [`ReceiveByMagicLink.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/ReceiveByMagicLink.ts), [`RejectByMagicLink.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/RejectByMagicLink.ts) y [`GetMovementByMagicLink.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/movement/GetMovementByMagicLink.ts).
+  * **Anti-SSRF y Anti-LFI en Correo**: Verificación de dominio permitido en `fetchAttachmentAsBase64` de [`HttpApiEmailService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/HttpApiEmailService.ts).
+  * **Sanitización XSS**: Escape riguroso con `escapeHtml()` de todas las variables dinámicas en plantillas de correo ([`HttpApiEmailService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/HttpApiEmailService.ts) y [`NodemailerEmailService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NodemailerEmailService.ts)) y en el motor de impresión iframe de Angular ([`document-print.service.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/movements/presentation/components/movement-document-modal/services/document-print.service.ts)).
+* **Fase 4: Higiene de Dependencias, Seguridad TLS, Configuración de BD y Verificación**:
+  * **Limpieza de Dependencias**: Eliminadas dependencias no utilizadas (`mysql2`, `@types/dotenv` en node; `antigravity`, `lucide-angular`, `clsx`, `tailwind-merge` en angular). `dotenv` promovido a runtime dependency en backend.
+  * **Seguridad TLS en Geocodificación**: Removida la mutación global de `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'` en [`NominatimGeocodingService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/NominatimGeocodingService.ts).
+  * **Blindaje de Base de Datos**: Soporte SSL dinámico en [`data-source.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/data-source.ts) con alerta preventiva en consola ante credenciales por defecto en producción.
+  * **Batería de Pruebas Automatizadas ([`test_security_suite.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/test_security_suite.ts))**: Suite con 14 pruebas automáticas ejecutadas vía `npm run test:security` con 100% de éxito (14/14 passed, 0 failed).
 
 ---
 
