@@ -121,8 +121,9 @@ src/app/
 
 Todo nuevo desarrollo debe incorporar desde la plantilla inicial estas defensas obligatorias:
 
-1. **Autenticación SSO y Autorización Granular (RBAC)**:
+1. **Autenticación SSO, Gestión de Acceso y Autorización Granular (RBAC)**:
    * **Keycloak SSO** como proveedor único de identidad.
+   * **Recuperación de Contraseñas (Buenas Prácticas)**: La autogestión en Keycloak (`resetPasswordAllowed: true`) **solo** se habilita si se configura un servidor **SMTP corporativo directo sobre TLS/STARTTLS** en Keycloak (*Realm Settings ➔ Email*). Si no existe SMTP directo con cifrado TLS, mantener `resetPasswordAllowed: false` y canalizar el restablecimiento a través de **Mesa de Ayuda / Soporte TI** (prohibido enviar tokens de restablecimiento por puentes sin TLS o gateways HTTP sin cifrado).
    * **En Backend**: Middleware `requireRoles(...roles)` aplicado explícitamente a nivel de ruta/método HTTP. Extrae roles de forma *case-insensitive* tanto de `realm_access.roles` como de `resource_access[client].roles`.
    * **En Frontend**: `includeBearerTokenInterceptor` configurado con regex compatible con proxy inverso Nginx (`/^(https?:\/\/[^/]+)?\/api(\/.*)?$/i`) + `Guards` funcionales por ruta (`adminGuard`, etc.).
    * **Endpoints M2M (Máquina a Máquina / Agentes)**: Autenticación por API Key comparada estrictamente con `crypto.timingSafeEqual` para prevenir ataques de sincronización (*timing attacks*).

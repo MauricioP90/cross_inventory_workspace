@@ -27,6 +27,7 @@ Este archivo sirve como puente de conocimiento para que la nueva sesión del asi
   - **Paso 5**: Configurar `environment.prod.ts` en `inventory-angular` con la URL de Keycloak de producción.
   - **Paso 6**: Compilar Frontend (`pnpm install && npm run build`).
   - **Paso 7**: Configurar Nginx para servir el Frontend y el proxy `/api/`.
+  - **Paso 8 (Keycloak Login y Recuperación de Contraseña)**: Verificar en el Realm de producción (*Realm Settings ➔ Login*) que *Forgot password* esté desactivado (**OFF**) para canalizar restablecimientos vía Mesa de Ayuda, o bien configurar un servidor **SMTP corporativo directo con TLS/STARTTLS** en *Realm Settings ➔ Email* si se habilita autogestión.
 
 ---
 
