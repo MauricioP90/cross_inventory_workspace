@@ -1,0 +1,270 @@
+# 🏛️ Lineamientos de Arquitectura, Estándares de Ingeniería y Reglas de Negocio
+
+> **Documento Rector Corporativo (Architectural Blueprint & Business Rules Playbook)**  
+> **Origen**: Madurez técnica consolidada del ecosistema **Cross Inventory (Flota La Macarena)**  
+> **Propósito**: Servir como **constitución arquitectónica, guía de seguridad y referencia de reglas de negocio** para diseñar, construir y auditar futuras aplicaciones de software (tanto por ingenieros humanos como por agentes autónomos de IA).
+
+---
+
+## 🎯 1. Cómo Utilizar Este Documento en Nuevos Proyectos
+
+Este documento se divide en dos grandes bloques intencionalmente desacoplados:
+1. **Bloque I (Secciones 2 a 7) — Estándares Prescriptivos (Reutilizables al 100%)**: Define la arquitectura de carpetas, patrones DDD, seguridad OWASP, reactividad en Angular, almacenamiento, mensajería y estándar de QA/Playwright que **todo proyecto nuevo debe heredar desde el día 1**.
+2. **Bloque II (Sección 8) — Catálogo de Reglas de Negocio (Referencia de Cross Inventory)**: Documenta en detalle las reglas de negocio reales de este proyecto como **ejemplar vivo** de cómo modelar invariantes, bloqueos transaccionales, trazabilidad forense y control de acceso en la capa de Dominio y Aplicación.
+
+> [!IMPORTANT]
+> **Instrucción para Agentes de IA en Nuevos Proyectos**: Al iniciar una aplicación nueva (ej. Mantenimiento Vehicular, Viáticos, Mesa de Ayuda, etc.), adopte obligatoriamente el **Bloque I** como reglas de diseño base y utilice el **Bloque II** únicamente como inspiración estructural para modelar reglas de integridad propias del nuevo dominio.
+
+---
+
+# BLOQUE I: ESTÁNDARES ARQUITECTÓNICOS Y DE SEGURIDAD (AGNÓSTICOS AL NEGOCIO)
+
+## 📐 2. Principios Arquitectónicos Globales (Reglas de Oro)
+
+1. **Separación Estricta por Capas (Arquitectura Limpia / Hexagonal)**:
+   * El negocio (**Dominio**) no conoce bases de datos, frameworks HTTP, librerías de correo ni almacenamiento S3.
+   * Las dependencias siempre apuntan hacia adentro: `Infraestructura ➔ Aplicación ➔ Dominio`.
+2. **Seguridad por Diseño (*Secure by Default*)**:
+   * Ninguna aplicación nueva sale sin autenticación centralizada, control RBAC por endpoint, validación binaria de archivos, límites de tasa y sanitización XSS.
+3. **Transaccionalidad Atómica (ACID) con Aislamiento de I/O Externo**:
+   * Las operaciones de red lentas (correos, WhatsApp, webhooks) **nunca** se ejecutan dentro de una transacción abierta de base de datos. Se despachan asíncronamente **después del `COMMIT`** mediante Eventos de Dominio (`EventBus`).
+4. **Componentes Modulares y Cohesivos**:
+   * Prohibido crear "archivos monolito" de +600 líneas en UI o controladores HTTP con lógica de negocio. Se prioriza la composición en subcomponentes especializados y casos de uso atómicos de responsabilidad única.
+
+---
+
+## ⚙️ 3. Estándar Backend (`Node.js + TypeScript + PostgreSQL`)
+
+### 3.1. Estructura Canónica de Directorios (`src/`)
+
+```text
+src/
+├── domain/                     # Puro TypeScript (0 dependencias externas de frameworks)
+│   ├── entities/               # Entidades con invariantes y lógica de estado propia
+│   ├── value-objects/          # Tipos inmutables autovalidados (Money, Coordinates, Placa...)
+│   ├── events/                 # Contratos IDomainEvent, IEventBus y eventos concretos
+│   ├── repositories/           # Interfaces puras (puertos) + IUnitOfWork
+│   └── services/               # Interfaces puras para I/O externo (IEmailService, IFileStorageService...)
+├── application/                # Orquestación de flujos de negocio
+│   ├── use-cases/<modulo>/     # Un archivo = Un Caso de Uso (CreateX, UpdateX, DispatchX...)
+│   └── handlers/               # Suscriptores asíncronos de Eventos de Dominio
+└── infrastructure/             # Adaptadores tecnológicos concretos
+    ├── persistence/
+    │   ├── mappers/            # Conversión bidireccional Dominio <-> Entidad ORM (Data Mapper)
+    │   └── typeorm/
+    │       ├── entities/       # Modelos físicos de PostgreSQL
+    │       ├── migrations/     # Migraciones versionadas (synchronize: false siempre)
+    │       ├── repositories/   # Implementación concreta de interfaces de dominio
+    │       └── TypeORMUnitOfWork.ts
+    ├── http/
+    │   ├── controllers/        # Parseo HTTP, invocación al Caso de Uso y respuesta JSON + @swagger
+    │   ├── middleware/         # Auth Keycloak, RoleMiddleware, RateLimit, SecurityHeaders
+    │   ├── routes/             # Ensamblaje de dependencias y asignación de roles por ruta
+    │   └── swagger.ts          # Documentación OpenAPI 3.0 protegida
+    ├── security/               # PasswordHasher (scrypt), utilidades criptográficas
+    ├── services/               # Adaptadores Email (API/SMTP), WhatsApp (Wasapi), Geocoding
+    └── storage/                # FileSecurityValidator, S3StorageAdapter, LocalDiskStorageAdapter
+```
+
+### 3.2. Reglas de Implementación en Backend
+
+* **Patrón Data Mapper Obligatorio**:
+  * Las entidades ORM (`*Entity.ts`) jamás deben devolverse directamente en respuestas HTTP ni pasarse a los casos de uso. Siempre se transforman mediante `*Mapper.ts` en los repositorios.
+* **Value Objects Inmutables**:
+  * Prohibida la *obsesión primitiva* en campos críticos. Formatos especiales, dinero o coordenadas se encapsulan en `src/domain/value-objects/` validándose en su constructor (ej. `Money`, `Coordinates`, `SoftwareVersionVO`).
+* **Patrón Unit of Work (`IUnitOfWork`)**:
+  * Toda operación que modifique más de una tabla o entidad debe ejecutarse dentro de `unitOfWork.runInTransaction(async (ctx) => { ... })`. Si cualquier paso falla, PostgreSQL hace `ROLLBACK` automático.
+* **Migraciones Estrictas**:
+  * `synchronize: false` obligatorio en `data-source.ts`. Todo cambio de esquema se gestiona mediante migraciones explícitas de TypeORM.
+* **Documentación Viva con Swagger / OpenAPI 3.0**:
+  * Todo endpoint nuevo lleva anotaciones `@swagger` en su controlador y esquemas tipados en `swagger-schemas.ts`. El acceso a `/api-docs` está protegido exclusivamente para el rol `admin`.
+
+---
+
+## 🎨 4. Estándar Frontend (`Angular Standalone + Signals + TailwindCSS`)
+
+### 4.1. Estructura Clean Architecture por Feature (`src/app/`)
+
+```text
+src/app/
+├── core/                       # Servicios transversales, Auth Keycloak, RoleService, Guards, FileUploadService
+├── shared/                     # Layout, Sidebar, Pipes, Componentes genéricos (Drawers, Modales)
+└── features/<modulo>/
+    ├── domain/
+    │   ├── models/             # Interfaces y tipos puros del dominio (sin imports de Angular HTTP)
+    │   └── repositories/       # Clases abstractas (contratos) para Inyección de Dependencias
+    ├── application/
+    │   └── use-cases/          # Casos de uso consumidos por la vista
+    ├── infrastructure/
+    │   └── adapters/           # HttpXRepository implementando el contrato abstracto (HttpClient)
+    └── presentation/
+        ├── pages/              # Componentes contenedores principales
+        └── components/         # Subcomponentes desacoplados (tablas, filtros, modales, paginadores)
+```
+
+### 4.2. Reglas de Implementación en Frontend
+
+* **100% Standalone Components & Signals**:
+  * Todos los componentes son `standalone: true`.
+  * El estado local y derivado se gestiona con `signal()`, `computed()` y `effect()` (usando `untracked()` cuando corresponda para resetear paginación al cambiar filtros).
+* **Inyección de Dependencias Desacoplada**:
+  * Los componentes y casos de uso inyectan la **clase abstracta** del dominio (`{ provide: XRepository, useClass: HttpXRepository }` en `app.config.ts`). Ningún componente UI debe inyectar `HttpClient` directamente (salvo portales públicos aislados sin sesión).
+* **Regla de Desacople de Interfaz (UI)**:
+  * Los listados complejos se dividen en 3 piezas independientes: `<modulo>-filter-bar`, `<modulo>-table` y `<modulo>-pagination`.
+  * Formularios extensos se dividen en secciones especializadas y drawers laterales.
+  * Filtros de búsqueda de texto implementan *debounce* reactivo (~300 ms).
+  * Generación de documentos imprimibles mediante `DocumentPrintService` con aislamiento en `iframe`, estilos Tailwind impresos y sanitización de texto dinámico.
+
+---
+
+## 🛡️ 5. Estándar de Seguridad "Secure by Default" (Estándar OWASP Corporativo)
+
+Todo nuevo desarrollo debe incorporar desde la plantilla inicial estas defensas obligatorias:
+
+1. **Autenticación SSO y Autorización Granular (RBAC)**:
+   * **Keycloak SSO** como proveedor único de identidad.
+   * **En Backend**: Middleware `requireRoles(...roles)` aplicado explícitamente a nivel de ruta/método HTTP. Extrae roles de forma *case-insensitive* tanto de `realm_access.roles` como de `resource_access[client].roles`.
+   * **En Frontend**: `includeBearerTokenInterceptor` configurado con regex compatible con proxy inverso Nginx (`/^(https?:\/\/[^/]+)?\/api(\/.*)?$/i`) + `Guards` funcionales por ruta (`adminGuard`, etc.).
+   * **Endpoints M2M (Máquina a Máquina / Agentes)**: Autenticación por API Key comparada estrictamente con `crypto.timingSafeEqual` para prevenir ataques de sincronización (*timing attacks*).
+2. **Gestión de Contraseñas y Secretos**:
+   * **Hashing Criptográfico**: Todo secreto de usuario o PIN administrativo se almacena hasheado con `scrypt` + sal aleatoria de 16 bytes (`scrypt$<salt>$<hash>`) y verificado con `timingSafeEqual` (`PasswordHasher.ts`).
+   * **Patrón *Write-Only* en UI**: Ningún endpoint `GET` retorna contraseñas o secretos en texto plano hacia el navegador; solo retorna un booleano de estado (ej. `hasAdminPassword: true`).
+   * **Fail-Safe en Arranque**: En `NODE_ENV === 'production'`, si `SESSION_SECRET` no está definido o conserva un valor por defecto, el servidor aborta el arranque con error crítico.
+3. **Blindaje de Archivos Subidos (`FileSecurityValidator`)**:
+   * Tamaño máximo estandarizado a **10 MB** binarios (con parser JSON general limitado a `2 MB` y ampliación selectiva a `15 MB` solo en rutas de carga).
+   * Lista blanca estricta de carpetas destino y extensiones permitidas (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.webp`).
+   * **Verificación de *Magic Bytes***: Validación de la firma hexadecimal binaria real del archivo (cabecera `%PDF-`, firma PNG, JPEG, RIFF/WEBP) para rechazar scripts o binarios camuflados.
+   * **Anti-Path Traversal**: Resolución canónica de rutas (`path.resolve`) verificando contención estricta dentro del directorio base autorizado.
+4. **Protección de Red, Sesiones y Contra Fuerza Bruta**:
+   * **Rate Limiting por Ventana Deslizante (`RateLimitMiddleware`)**: Límites estrictos en endpoints sensibles (ej. `5 req / 15 min` en login/auth administrativo, `25 req / 15 min` en enlaces públicos/tokens, `300 req / 15 min` uso general API).
+   * **Cabeceras HTTP (`SecurityHeadersMiddleware`)**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, HSTS en producción y `x-powered-by` deshabilitado.
+   * **Cookies y CORS**: `trust proxy 1`, cookie nominal (`flm.sid`) con `httpOnly: true`, `sameSite: 'lax'`, `secure` en HTTPS, y CORS restringido a orígenes explícitos en `.env`.
+   * **Seguridad TLS**: Prohibido mutar globalmente `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'`. Soporte configurable de SSL en PostgreSQL (`DB_SSL=true`).
+5. **Prevención de XSS, SSRF, LFI y Caducidad de Tokens**:
+   * **Anti-XSS**: Escape HTML obligatorio (`escapeHtml`) en toda interpolación de plantillas de correo y generación dinámica de documentos HTML/impresión.
+   * **Anti-SSRF y Anti-LFI**: Validación contra lista blanca de dominios/endpoints al descargar adjuntos remotos y contención en `/uploads` para archivos locales.
+   * **TTL en Enlaces Públicos (*Magic Links*)**: Todo token público sin sesión tiene vigencia máxima explícita (ej. **7 días / 168 horas**) evaluada en la entidad de dominio (`isMagicLinkExpired`).
+
+---
+
+## 🧩 6. Patrones Transversales Reutilizables
+
+| Capacidad | Implementación Modelo en el Repositorio | Beneficio para Futuros Proyectos |
+| :--- | :--- | :--- |
+| **Almacenamiento Agnóstico** | `StorageAdapterFactory` + `S3StorageAdapter` + `LocalDiskStorageAdapter` | Alterna entre MinIO/AWS S3 en producción y disco local en desarrollo mediante `STORAGE_PROVIDER`. |
+| **Mensajería Multicanal** | `EmailServiceFactory` (API HTTP / SMTP / Consola) + `WasapiNotificationService` | Desacopla envíos de correo y WhatsApp corporativo con fallback seguro en desarrollo y plantillas `UTILITY`. |
+| **Auditoría Forense Inmutable** | Entidad `ActivoDocumentHistory` + tabla `*_document_history` | Registra cambios críticos (financieros/documentales) exigiendo justificación obligatoria e identificando usuario SSO y valores anterior/nuevo. |
+| **Pruebas Automatizadas** | `test_security_suite.ts` (Unitarias sin BD) + Proyecto externo **Playwright E2E** | Permite validar criptografía, validadores y reglas de dominio en milisegundos, y auditar consola/red UI de punta a punta sin contaminar dependencias productivas. |
+
+---
+
+## 🧪 7. Estándar de Calidad (QA), Pruebas Unitarias y Playwright E2E
+
+La calidad en los proyectos corporativos sigue una estrategia **pragmática en 3 momentos**, diseñada para mantener alta velocidad durante la construcción sin sacrificar ni un solo proceso crítico antes de entregar al cliente final.
+
+### 7.1. El Rol Formal de QA y la "Pirámide Pragmática"
+
+1. **Nivel 1 — Pruebas Unitarias Inmediatas (Desde el Día 1, sin BD ni navegador)**:
+   * **Backend (`ts-node` / `Vitest`)**: Todo **Value Object**, cálculo financiero, validador de seguridad (ej. `FileSecurityValidator`, `PasswordHasher`) y caso de uso crítico con repositorios *mockeados* (ej. `RegisterDeviceHeartbeat` en [`test_security_suite.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/test_security_suite.ts)) debe tener su prueba unitaria ejecutable en milisegundos.
+   * **Frontend (`Vitest`)**: Pruebas unitarias enfocadas en servicios puros, pipes y transformaciones de datos.
+   * **Regla**: Las pruebas unitarias **no esperan al final del proyecto** porque validan invariantes estables independientes del diseño visual.
+
+2. **Nivel 2 — Registro Vivo de Procesos (`MATRIZ_QA_PROCESOS.md` durante el desarrollo)**:
+   * Construir scripts E2E de navegador mientras la UI aún está cambiando genera retrabajo constante. Por ello, durante la etapa constructiva **no es obligatorio automatizar todo el E2E de inmediato**, pero **ES OBLIGATORIO documentar cada flujo creado** en una tabla maestra `MATRIZ_QA_PROCESOS.md` siguiendo esta plantilla:
+
+   ```markdown
+   | ID | Módulo | Proceso / Flujo de Negocio | Criticidad | Roles RBAC | Unitaria | E2E Playwright | Estado Final QA |
+   | :--- | :--- | :--- | :---: | :--- | :---: | :---: | :---: |
+   | QA-MOD-01 | Ej: Traslados | Flujo completo: crear, despachar con PDF y recibir | 🔴 Alta | admin, AUXILIAR | ✅ | ⏳ Pendiente | Sin Auditar |
+   ```
+
+   * **Beneficio**: Cero fricción mientras se programa, pero **cero amnesia funcional** cuando el proyecto entra a pruebas.
+
+3. **Nivel 3 — Automatización E2E Desacoplada con **Playwright** (Etapa de Madurez / Pre-Entrega)**:
+   * **Estándar Tecnológico Obligatorio**: **Playwright** (Chromium) alojado íntegramente en un **repositorio o carpeta hermana externa** (`<proyecto>-e2e/`), ejecutando sus modos (`npm test`, `test:headed`, `test:ui`, `report`) directamente desde ese repositorio sin dejar scripts ni dependencias en la raíz productiva.
+   * **Cero Contaminación**: Las librerías de Playwright jamás se instalan en el `package.json` del backend o frontend productivo.
+   * **Motor Obligatorio `global_audit_sweep.spec.ts` ("Zero-Tolerance Sweep")**: Todo proyecto E2E debe incluir un barrido transversal autenticado que visite todas las rutas exigiendo estrictamente:
+     * `0` errores en consola JS (`console.error`).
+     * `0` excepciones no capturadas en Angular (`pageerror`).
+     * `0` respuestas de red fallidas inesperadas (`HTTP >= 400`).
+   * **Cobertura por Criticidad**: Cuando el desarrollador o agente IA declare un módulo estable, el Rol QA (humano o agente IA dedicado) toma `MATRIZ_QA_PROCESOS.md` como **checklist contractual** y automatiza cada fila 🔴 Alta pendiente usando fixtures reales (PDF, PNG) y credenciales SSO por rol.
+
+### 7.2. Quality Gate de Salida a Producción
+> [!CAUTION]
+> **Regla de Cierre Obligatoria**: Ningún proyecto se despliega al cliente final si en `MATRIZ_QA_PROCESOS.md` existen procesos de criticidad **🔴 Alta** o **🟡 Media** sin verificación certificada (Unitaria + Auditoría E2E Playwright / Funcional) o si el compilador (`tsc`) o `global_audit_sweep` presentan errores.
+
+---
+---
+
+# BLOQUE II: CATÁLOGO DE REGLAS DE NEGOCIO (CROSS INVENTORY)
+
+Las siguientes reglas de negocio han sido identificadas, modeladas y validadas en producción para la gestión de activos tecnológicos y telecomunicaciones de **Flota La Macarena**.
+
+## 📦 8. Inventario de Reglas de Negocio por Dominio
+
+### 8.1. Activos Tecnológicos (`Activo`)
+1. **Identificación Unívoca de Placa**: Toda placa debe respetar estrictamente el formato corporativo `^\d{4}-\d{6}$` (`0000-000000`, encapsulado en `Placa` Value Object) y ser única en base de datos.
+2. **Coherencia Sede ↔ Área**: Al asignar o editar la sede de un activo, si la sede posee áreas habilitadas (`location_areas`), el área seleccionada debe pertenecer obligatoriamente a dicha sede. Si la sede no tiene áreas configuradas, se asigna automáticamente el área neutra `NO APLICA`.
+3. **Coherencia Sede ↔ Custodio (Responsable)**: Un usuario solo puede ser asignado como responsable/custodio de un activo si la sede física del activo se encuentra dentro de las sedes habilitadas para ese responsable (`responsible.locationIds`).
+4. **Bloqueo por Traslado en Curso**: Mientras un activo tenga un movimiento en estado `PENDING` o `EN_TRANSIT`, queda estrictamente **prohibido** modificar manualmente su estado, sede, área o responsable desde la ficha de edición.
+5. **Bloqueo Cruzado con SIM Cards**: No se puede inactivar o dar de **BAJA** un activo si posee tarjetas SIM vinculadas. Previamente debe retirarse o desvincularse cada SIM Card.
+6. **Bloqueo por Mantenimiento Activo**: Si un activo está en estado `MANTENIMIENTO` y posee una ficha técnica abierta, no puede sacarse manualmente de ese estado; debe cerrarse formalmente el ciclo en el módulo de Mantenimiento.
+7. **Restricción Física de Mantenimiento**: Un activo solo puede ingresar a estado `MANTENIMIENTO` si se encuentra ubicado físicamente en una sede de tipo `PUNTO_TI`, `BODEGA` o `PROVEEDOR`.
+8. **Auditoría Forense Contable y Documental**: Toda modificación a la factura (`facturaUrl`) o precio de compra (`precioCompra`) en un activo existente exige obligatoriamente una **justificación textual**, quedando registrada de forma inmutable en `activo_document_history` junto con el usuario Keycloak y los valores previos/nuevos.
+9. **Automatización de Ingreso/Salida Local**: Cambiar manualmente el estado de un activo hacia o desde `MANTENIMIENTO` genera automáticamente la ficha de mantenimiento correspondiente (si no existe) y registra el movimiento histórico local (`INGRESO_MANTENIMIENTO` o `SALIDA_MANTENIMIENTO`).
+
+### 8.2. Movimientos, Traslados y SIM Cards (`Movement` & `SIMCard`)
+1. **Atomicidad Total de Traslados (`UnitOfWork`)**: El registro, despacho, recepción, rechazo o anulación de un movimiento actualiza en una sola transacción ACID el movimiento, los activos implicados, sus SIM Cards asociadas y las fichas técnicas que se deriven.
+2. **Operaciones Locales de SIM Cards**: Los eventos `SIM_ASIGNACION`, `SIM_CAMBIO`, `SIM_RETIRO` y `SIM_RETIRO_TOTAL` son **movimientos locales dentro de la misma sede**; por regla de negocio, **no alteran el estado operacional del equipo a `EN_TRANSIT`** ni solicitan destino geográfico distinto.
+3. **Retiro y Destino Fijo de SIM**: Toda SIM Card retirada de un equipo regresa automáticamente a estado `BODEGA` permaneciendo en la **misma sede física actual del activo**.
+4. **Restricción de SIMs bajo Mantenimiento**: Si un activo está en `MANTENIMIENTO`, solo se le permiten movimientos de **retiro de SIM** (`SIM_RETIRO` / `SIM_RETIRO_TOTAL`) o traslados técnicos (`TRASLADO_REGIONAL`). Se bloquean `SIM_ASIGNACION` y `SIM_CAMBIO` hasta concluir la reparación.
+5. **Inactivación Cruzada de SIM**: Una SIM Card en estado `ASIGNADA` vinculada a un equipo activo no puede darse de `BAJA` directamente sin ser retirada previamente. El ICCID debe validarse mediante el Value Object `ICCID`.
+6. **Separación de 3 Soportes Documentales**: Todo traslado mantiene 3 campos documentales independientes sin sobrescribirse entre fases:
+   * `documentUrl`: Comodato / Acta inicial generada al registrar.
+   * `evidenceUrl`: Guía de despacho adjuntada al enviar.
+   * `receivedEvidenceUrl`: Soporte o acta firmada al recibir en destino.
+7. **Flujo de Rechazo y Retorno Automático**: Si el destinatario rechaza la recepción física (`RejectMovement` / `RejectByMagicLink`), se exige motivo obligatorio, se registra movimiento automático de retorno (`RETORNO_POR_RECHAZO`) y, al recibirse de vuelta, se abre automáticamente una ficha de `Mantenimiento` con el motivo del rechazo como diagnóstico inicial.
+8. **Magic Links Públicos con Caducidad (TTL 7 Días)**: El token de confirmación o rechazo enviado por correo/WhatsApp opera sin sesión Keycloak únicamente durante **168 horas (7 días)** desde la creación del movimiento. Pasado ese umbral, el sistema bloquea la operación por expiración.
+9. **Notificación Dual Post-COMMIT**: Tras confirmar el `COMMIT`, se emite evento para enviar correo corporativo (a destinatarios indicados + lista de suscripción activa en BD según tipo de evento + copias de auditoría) y notificación WhatsApp Wasapi con botón CTA directo al Magic Link.
+
+### 8.3. Mantenimiento Técnico (`MaintenanceReport`)
+1. **Modalidades y Responsabilidad Obligatoria**: Soporta modalidades `INTERNO`, `EXTERNO` e `INTERNO_ESCALADO`. Exige obligatoriamente el `tecnicoResponsable` en modalidad interna o `proveedorServicio` al escalar/asignar a externo.
+2. **Ciclo de Vida Estructurado**: Transita de `PENDIENTE_DIAGNOSTICO` ➔ `EN_PROCESO` ➔ (opcionalmente `REQUIERE_AUTORIZACION` / `ENVIADO_PROVEEDOR`) ➔ `CERRADO`, preservando trazabilidad de costos (`Money`, soportando valor `0` en garantías).
+3. **Alerta Presupuestal Preventiva (Regla del 40%)**: Cuando el costo estimado o final de reparación supera el **40% del precio de compra del activo**, la interfaz dispara una alerta visual de viabilidad económica para evaluar si conviene reparar o dar de baja.
+
+### 8.4. Catálogos, Software y Responsables
+1. **Normalización y Unicidad Insensible a Mayúsculas**: Los tipos de activo se normalizan a *Title Case* y validan unicidad *case-insensitive* (`ILike`).
+2. **Homologación en Cascada**: Los activos seleccionan obligatoriamente pares homologados `Tipo ➔ Marca ➔ Modelo` (`modelos_activos`).
+3. **Control de Versiones de Software (`SoftwareVersionVO`)**: Solo los tipos de activo con `admiteSoftware = true` permiten gestionar aplicativos instalados. Cada software tiene una única versión marcada como oficial vigente (`⭐ VIGENTE OFICIAL`), calculando semáforos de actualización mediante comparación semántica/numérica (`0.01 < 1.02`).
+4. **Identificación Civil de Responsables**: Los custodios vinculados como Contratistas u otros cargos configurados mantienen registro completo de documento (`tipo_documento`, `numero_documento`, `fecha_expedicion_documento`, `direccion`) y `cargo_id` organizacional para suscripción automática de alertas.
+
+### 8.5. Telemetría GPS, Geocercas y Anti-Sabotaje
+1. **Elegibilidad por Tipo**: Solo dispositivos cuyo `TipoActivo` tenga `admiteTelemetria = true` (o fallback `admiteSoftware = true`) pueden emitir reportes GPS.
+2. **Evaluación Geodésica (Haversine) y Excepciones Logísticas**:
+   * Calcula la distancia exacta entre coordenadas reportadas y la sede oficial asignada usando `Coordinates.distanceInKmTo()`.
+   * Si supera `toleranceKm`, antes de alertar verifica si el equipo tiene un movimiento activo (`PENDING` / `EN_TRANSIT`) o está en `MANTENIMIENTO` (clasificándolo como `EN_TRANSITO_AUTORIZADO`). De lo contrario, genera `CONTROVERSIA_UBICACION`.
+3. **Prioridad Crítica Anti-Sabotaje**: Si el agente móvil reporta `tamperingAlert` (`PERMISOS_UBICACION_REVOCADOS`, `GPS_DESACTIVADO`) o `isMock: true`, el sistema **fuerza prioritariamente** `CONTROVERSIA_UBICACION` incluso si la última coordenada conocida coincide con la sede autorizada.
+4. **Ventana Anti-Spam (*Cooldown*)**: Suprime alertas repetitivas dentro de `cooldownHours` si la ubicación reportada permanece en un radio de `<= 1.0 km` respecto a la alerta anterior, **excepto** cuando ocurre una transición nueva hacia evento Anti-Sabotaje o se fuerza manualmente.
+5. **Autenticación Híbrida y Credencial Maestra Protegida**: El agente móvil reporta mediante `X-Device-Api-Key` (validada con `timingSafeEqual`) y desbloquea su panel técnico mediante `POST /api/telemetry/admin-auth` contra el hash `scrypt` persistido en BD (protegido contra fuerza bruta a `5 req / 15 min`).
+
+### 8.6. Matriz de Control de Acceso por Roles (RBAC - Keycloak)
+| Rol | Alcance y Restricciones |
+| :--- | :--- |
+| **`admin`** | Control total del sistema, gestión de catálogos (`/catalogs`), configuración de telemetría, visualización contable (precios de compra), acceso exclusivo a documentación Swagger (`/api-docs`). |
+| **`TECNICO`** | Operación de inventario, traslados y módulo de mantenimiento. Bloqueado en el acceso al módulo de SIM Cards (`simCardGuard`) y administración de catálogos. |
+| **`AUXILIAR_INVENTARIO`** | Operación de inventario, SIM Cards, traslados y responsables. Bloqueado en el acceso al módulo de mantenimiento (`maintenanceGuard`) y catálogos. |
+| **`CONSULTOR`** | Solo lectura operativa sobre inventario, reportes y consultas autorizadas; sin permisos de mutación administrativa ni mantenimiento. |
+
+---
+
+## ✅ 9. Checklist de Arranque para Futuros Agentes en Nuevos Proyectos
+
+Al crear un proyecto nuevo basado en estos lineamientos, verifique los siguientes puntos antes de darlo por listo:
+
+- [ ] **Backend Hexagonal**: ¿Todas las reglas están en `domain/` y `application/` sin importar Express ni TypeORM?
+- [ ] **Mappers y Transacciones**: ¿Se usan `*Mapper.ts` y `UnitOfWork` para operaciones multi-entidad con eventos post-COMMIT?
+- [ ] **Frontend Modular**: ¿Angular usa `Standalone Components`, `Signals` e inyección contra repositorios abstractos?
+- [ ] **RBAC y Secretos**: ¿Todas las rutas HTTP tienen `requireRoles(...)`, Swagger está restringido a `admin`, las claves usan `scrypt` y `SESSION_SECRET` tiene *fail-safe* en producción?
+- [ ] **Archivos y Red**: ¿Están activos `FileSecurityValidator` (Magic Bytes + 10 MB), `RateLimitMiddleware`, `SecurityHeadersMiddleware` y `escapeHtml`?
+- [ ] **Pruebas y Trazabilidad QA**: ¿Existe suite unitaria de dominio/seguridad sin BD, un archivo `MATRIZ_QA_PROCESOS.md` actualizado con cada flujo creado, y el proyecto hermano Playwright `<proyecto>-e2e` con `global_audit_sweep.spec.ts`?
+

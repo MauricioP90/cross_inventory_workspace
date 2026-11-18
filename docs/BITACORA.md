@@ -55,12 +55,16 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 
 ---
 
-### E. Plan de Trabajo: Detección Activa de Sabotaje (Permisos Revocados / GPS Apagado) y Adaptación de Plantilla Meta Wasapi (12/Nov/2026)
+### E. Plan de Trabajo: Detección Activa de Sabotaje (Permisos Revocados / GPS Apagado) y Adaptación de Plantilla Meta Wasapi (12/Nov/2026) [COMPLETADA 18/Nov/2026]
 * **Objetivo**: Detectar proactivamente cuando un operario intente burlar el monitoreo revocando permisos de ubicación en Android o apagando el interruptor de GPS, emitiendo de inmediato un latido de emergencia hacia el backend y disparando la alerta de WhatsApp reutilizando la plantilla oficial aprobada en Meta (`alerta_desviacion_inventario`) sin necesidad de solicitar nuevas aprobaciones a Meta/Facebook.
 * **Estado en Agente Móvil (`inventory-telemetry-agent`)**: ✅ **100% Implementado y Verificado** (Commit en rama `main` del agente móvil, APK compilado e instalado en dispositivo).
   - La app monitorea activamente `hasLocationPermission()` (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`) y `isLocationEnabled()`.
   - Si los permisos son revocados o el sensor es apagado, `SendHeartbeatUseCase` no falla silenciosamente: empaqueta un latido de alerta con `tamperingAlert: "PERMISOS_UBICACION_REVOCADOS"` o `"GPS_DESACTIVADO"`, adjuntando las últimas coordenadas GPS registradas en memoria segura y la dirección IP actual de la red Wi-Fi/4G.
   - Como los permisos de red (`INTERNET` y `ACCESS_NETWORK_STATE`) no pueden ser revocados por el usuario en Android, la app garantiza la salida de la alerta hacia el servidor.
+* **Estado en Backend (`inventory-node`)**: ✅ **100% Implementado y Verificado (18/Nov/2026)**:
+  - Integrado `tamperingAlert` e `isMock` en [`TelemetryController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/TelemetryController.ts), [`RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts), [`UnauthorizedLocationDetectedDomainEvent.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/events/UnauthorizedLocationDetectedDomainEvent.ts) y [`SendUnauthorizedLocationAlertHandler.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/handlers/SendUnauthorizedLocationAlertHandler.ts).
+  - Adaptadas las variables dinámicas `{{2}}` y `{{4}}` en [`WasapiNotificationService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/WasapiNotificationService.ts) y plantillas de correo (`HttpApiEmailService.ts` / `NodemailerEmailService.ts`).
+  - Verificado mediante suite automatizada `npm run test:security` (20/20 pruebas exitosas).
 
 ---
 
@@ -110,9 +114,7 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
 
 ---
 
-#### 🛠️ 2. Pasos de Implementación para el Desarrollador en `inventory-node`
-
-*(Para ser ejecutado directamente por el desarrollador en el backend)*:
+#### 🛠️ 2. Implementación Ejecutada en Backend (`inventory-node`) [✅ COMPLETADO]
 
 ##### Paso 1: Actualizar la interfaz de entrada del caso de uso
 * **Archivo**: [`src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts)
@@ -281,7 +283,7 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
 
 ### C. Ecosistema de Telemetría: Agente Móvil Android (`inventory-telemetry-agent`) (10/Nov/2026)
 * **Repositorio Remoto Oficial**: Conectado y publicado en [`https://github.com/MauricioP90/inventory-telemetry-agent`](https://github.com/MauricioP90/inventory-telemetry-agent) (Rama: `main`, todo sincronizado y al día).
-* **Documento Puente Sincronizado**: [`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/AGENTE_TELEMETRIA_MOVIL.md).
+* **Documento Puente Sincronizado**: [`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/AGENTE_TELEMETRIA_MOVIL.md).
 * **Hitos Culminados al 100% (Fases 0 a 5.3)**:
   * **Fase 0**: Planeación, Arquitectura Limpia y Roles de Agentes.
   * **Fase 1**: Gradle Kotlin DSL (`minSdk 29`, `targetSdk 35`), permisos en `AndroidManifest.xml` y `network_security_config.xml`.
@@ -1037,9 +1039,9 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
         * **Limpieza Visual de Sedes**: Se eliminó la lista completa de todas las sedes del país (`otherLocations`) que saturaba la vista. El selector de sedes ahora se activa **exclusivamente para el formato de Préstamo de Dispositivo** y despliega únicamente las oficinas asignadas formalmente al colaborador (`recipientAssignedLocations`), manteniendo la cabecera principal limpia (Formato + Observaciones).
         * **Corrección en Endpoint Backend ([ActivoController.ts](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts))**: Se corrigió el método `getOne` para extraer la placa desde `req.params.placa || req.params.id`, resolviendo la causa raíz de las búsquedas directas por placa.
 
-* **VV. Implementación del Tablero de QA y Checklist Táctico ([CONTROL_FALLAS.md](file:///home/tecnologia17/desarrollo/cross_Inventory/CONTROL_FALLAS.md))**:
+* **VV. Implementación del Tablero de QA y Checklist Táctico ([CONTROL_FALLAS.md](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/CONTROL_FALLAS.md))**:
   * **Objetivo y Necesidad Operativa**:
-    * Para agilizar las pruebas funcionales del día a día sin saturar la bitácora técnica con notas operativas efímeras, se creó el archivo complementario [`CONTROL_FALLAS.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/CONTROL_FALLAS.md).
+    * Para agilizar las pruebas funcionales del día a día sin saturar la bitácora técnica con notas operativas efímeras, se creó el archivo complementario [`CONTROL_FALLAS.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/CONTROL_FALLAS.md).
     * Funciona como un **checklist táctico de aseguramiento de calidad (QA)** con estados rápidos (`[ ]` Pendiente, `[-]` En Progreso, `[x]` Resuelto).
   * **Contenido Inicial**:
     * **Tablero de Estado Rápido**: Métrica inmediata de fallas resueltas vs pendientes.
@@ -1442,12 +1444,12 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
     2. **Módulo de Reportes - Sub-filas Acordeón On-Demand ([`reports-movements-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/components/reports-movements-table.component.ts) y [`reports-mantenimientos-table.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/dashboard/presentation/pages/reports/components/reports-mantenimientos-table.component.ts))**:
        - Implementación del patrón de acordeón para notas extensas y justificaciones de traslados: vista previa compacta con botón de flecha minimalista (`▼` / `▲`) idéntico al módulo de Activos, que expande una sub-fila estilizada con contenedor legible `whitespace-pre-wrap`, fecha de registro y badges identificadores.
        - Despliegue de ficha técnica completa para mantenimientos cerrados, estructurando diagnóstico, acciones realizadas, repuestos utilizados, motivos de escalación y referencia de orden de servicio sin saturar ni desalinear la cuadrícula principal.
-    3. **Especificación y Documento Puente del Agente Móvil de Telemetría ([`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/AGENTE_TELEMETRIA_MOVIL.md))**:
+    3. **Especificación y Documento Puente del Agente Móvil de Telemetría ([`AGENTE_TELEMETRIA_MOVIL.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/AGENTE_TELEMETRIA_MOVIL.md))**:
        - Definición de arquitectura desacoplada en `/home/tecnologia17/desarrollo/inventory-telemetry-agent` (Kotlin nativo, compatibilidad dual Android 11+ a Android 17, enrolamiento protegido por PIN de TI y disparadores `BOOT_COMPLETED` + `WorkManager`).
 
 ### O. Plan Integral de Blindaje y Seguridad de Software (17/Nov/2026)
 * **Auditoría Forense y Plan de Trabajo**:
-  * Elaboración del documento rector de auditoría [[INFORME_AUDITORIA_SEGURIDAD.md](file:///home/tecnologia17/.gemini/antigravity/brain/97803a81-c20a-4cdd-95c9-1f4064bafe84/INFORME_AUDITORIA_SEGURIDAD.md)] evaluando 16 vectores de riesgo OWASP / DevSecOps.
+  * Elaboración del documento rector de auditoría [`INFORME_AUDITORIA_SEGURIDAD.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/INFORME_AUDITORIA_SEGURIDAD.md) evaluando 16 vectores de riesgo OWASP / DevSecOps.
   * Aprobación e implementación completa de las 4 fases de remediación:
 * **Fase 1: Control de Acceso Estricto (RBAC) y Seguridad en Credenciales**:
   * **Criptografía Robusta ([`PasswordHasher.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/security/PasswordHasher.ts))**: Implementación de algoritmo `scrypt` nativo con `scryptSync` y comparación en tiempo constante `timingSafeEqual`. Formato `scrypt$<salt_hex>$<hash_hex>` con migración transparente para contraseñas legadas.

@@ -4,7 +4,7 @@
 Este documento sirve como **tablero táctico y checklist de QA** para registrar incidencias, comportamientos anómalos, ajustes finos y verificar su resolución en los diferentes módulos del sistema.
 
 > [!NOTE]
-> Para detalles arquitectónicos, migraciones de base de datos o análisis profundo de Clean Architecture, consultar [BITACORA.md](file:///home/tecnologia17/desarrollo/cross_Inventory/BITACORA.md).
+> Para detalles arquitectónicos, migraciones de base de datos o análisis profundo de Clean Architecture, consultar [BITACORA.md](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/BITACORA.md).
 
 ---
 

@@ -1,6 +1,6 @@
-# Formatos y documentos oficiales tomados como referencia de diseño
-docs/
+# Formatos binarios y documentos Word/Excel de referencia local (se permiten las guías .md en docs/)
+docs/formatos_oficiales/
 
-# Scripts de prueba y utilidades temporales
-test-e2e.sh
+# Scripts temporales, logs y previsualizaciones de depuración
 *.log
+email_preview*.html
