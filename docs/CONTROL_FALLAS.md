@@ -12,8 +12,8 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 
 | Indicador | Cantidad |
 | :--- | :---: |
-| **Total Novedades Registradas** | 35 |
-| ✅ **Resueltas y Verificadas** | 35 |
+| **Total Novedades Registradas** | 42 |
+| ✅ **Resueltas y Verificadas** | 42 |
 | ⏳ **En Revisión / Pruebas** | 0 |
 | ❌ **Pendientes / Abiertas** | 0 |
 
@@ -149,6 +149,26 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
   * **Causa Raíz**: El servidor Node.js no se había reiniciado tras compilar la nueva ruta `PATCH /api/movements/:id/documents` respondiendo con `404 Not Found`. Adicionalmente, el frontend capturaba el error y lo asignaba a `showError()`, el cual se renderiza en la parte superior de la página y quedaba totalmente oculto tras el fondo oscuro del modal.
   * **Solución**: Reinicio del backend (`node`), integración de la alerta `attachModalError` directamente dentro del cuerpo del modal de soportes para visibilidad inmediata, e invocación de `loadMovements()` tras el guardado exitoso.
   * **Estado**: ✅ **Resuelto**.
+
+- [x] **FALLA-MOV-006 (19/Nov) — Integridad de `TipoActivo`: tipos `INACTIVO`, UUIDs en UI y bloqueo de `admiteSoftware`**
+  * **Síntoma**: El backend permitía registrar nuevos activos bajo un `TipoActivo` `INACTIVO` y no validaba `admiteSoftware` en `InstallActivoSoftware`; además `UpdateTipoActivo` dejaba apagar `admiteSoftware` con software `INSTALADO`, y la UI mostraba UUIDs crudos para equipos con tipos descontinuados.
+  * **Solución**: Se implementó la política "Opción A" bloqueando nuevas altas sobre tipos `INACTIVO` (`CreateActivo`), bloqueando desactivar `admiteSoftware` con registros `INSTALADO` (`UpdateTipoActivo`), exigiendo `admiteSoftware = true` en `InstallActivoSoftware`, y priorizando `tipoActivo.nombre` en tablas, reportes, CSV y cajón de edición.
+  * **Estado**: ✅ **Resuelto y Verificado** (`test_security_suite.ts`).
+
+- [x] **FALLA-MOV-007 (19/Nov) — Tipos huérfanos en `MovementType` sin mapeo de recepción**
+  * **Síntoma**: Los valores `ENTREGA_COMISION`, `PRESTAMO_PARTICIPE` y `REINTEGRO_PARCIAL` existían en el enum de backend y Swagger sin soporte en frontend ni en `Activo.aplicarRecepcionDeMovimiento()`, lo que dejaba el equipo atascado en `EN_TRANSITO` al recibirse por API.
+  * **Solución**: Retiro completo de los 3 valores huérfanos en `Movement.ts` y `swagger-schemas.ts`, con validación en tiempo de ejecución en `Movement.validar(isNew)`.
+  * **Estado**: ✅ **Resuelto y Verificado** (`test_security_suite.ts`).
+
+- [x] **FALLA-MOV-008 (19/Nov) — Sincronización Partícula-Molécula de SIMs, `SIM_TRASLADO` grupal y resumen WhatsApp**
+  * **Síntoma**: Al recibir activos con SIMs adheridas no se sincronizaba `sim_cards.location_id`; el formulario de `SIM_TRASLADO` solo permitía seleccionar 1 chip a la vez pese a que el backend soporta lotes; la vista pública Magic Link no listaba SIMs; y el mensaje de WhatsApp reportaba `"0 equipo(s)"` en traslados exclusivos de SIM.
+  * **Solución**: Sincronización ACID de `sim.locationId` en `ReceiveMovement`, `ReceiveByMagicLink`, `UpdateActivo`, `SIMCard.asignarAActivo` y `SIMCardMapper`; selección multi-SIM y validación de lote en `SIM_TRASLADO`; renderizado de SIMs en Magic Link y resumen descriptivo de SIMs en `SendMovementDispatchedNotificationHandler`.
+  * **Estado**: ✅ **Resuelto y Verificado** (`test_security_suite.ts`).
+
+- [x] **FALLA-MOV-009 (19/Nov) — Elegibilidad `admiteSim`, estado `POR_REPOSICION` en hurtos y blindaje CRUD de SIMs**
+  * **Síntoma**: Cualquier tipo de equipo podía recibir SIMs al no existir `admiteSim`; `HURTO_PERDIDA` dejaba la SIM atrapada en `ASIGNADA` sobre un equipo `BAJA`; `CreateSIMCard` no exigía `locationId` obligatorio y `UpdateSIMCard` permitía alterar estado a `ASIGNADA`/`BODEGA` o editar SIMs con `SIM_TRASLADO` activo.
+  * **Solución**: Migración e interruptor `admite_sim` con candado contra SIMs asignadas y validación en `RegisterMovement`; transición automática a estado `POR_REPOSICION` ante `HURTO_PERDIDA` con banner de alerta en `/sim-cards`; y blindaje estricto de estado/sede/tránsito en `CreateSIMCard`, `UpdateSIMCard` y `AddSimDrawerComponent`.
+  * **Estado**: ✅ **Resuelto y Verificado** (`test_security_suite.ts`).
 
 ---
 
@@ -334,6 +354,13 @@ Este documento sirve como **tablero táctico y checklist de QA** para registrar 
 | **FALLA-TEL-001** | 12/Nov | Telemetría / Seguridad | Centralización de autenticación administrativa de TI en backend (`POST /api/telemetry/admin-auth`) con caso de uso DDD | `[x]` |
 | **FALLA-SEC-001** | 17/Nov | Backend / TypeScript | Error TS7006 en Express 5 por sobrecarga de tipos al retornar `RequestHandler[]` en `requireRoles`. Resuelto encapsulando `protect()` dentro de una sola función `RequestHandler`. | `[x]` |
 | **FALLA-SEC-002** | 17/Nov | Backend / Almacenamiento | Límite global `express.json({ limit: '2mb' })` rechazaba cargas Base64 de 10 MB antes de llegar al controlador. Resuelto con middleware dinámico que eleva el límite a 15 MB exclusivamente para `/api/files/upload` y `/receive`. | `[x]` |
+| **FALLA-MOV-006** | 19/Nov | Catálogos / Activos | Blindaje Opción A de `TipoActivo` (`INACTIVO` bloquea altas nuevas, nombres legibles en UI/CSV y candado en `admiteSoftware` / `InstallActivoSoftware`). | `[x]` |
+| **FALLA-MOV-007** | 19/Nov | Backend / Movimientos | Retiro de enums huérfanos (`ENTREGA_COMISION`, `PRESTAMO_PARTICIPE`, `REINTEGRO_PARCIAL`) que no estaban mapeados en `aplicarRecepcionDeMovimiento()`. | `[x]` |
+| **FALLA-MOV-008** | 19/Nov | Movimientos / SIM Cards | Sincronización Partícula-Molécula de `sim.locationId`, soporte multi-SIM en UI (`SIM_TRASLADO`), Magic Link y resumen de SIMs en WhatsApp Wasapi. | `[x]` |
+| **FALLA-MOV-009** | 19/Nov | SIM Cards / Catálogos | Soporte `TipoActivo.admiteSim`, nuevo estado `POR_REPOSICION` en `HURTO_PERDIDA` con alerta visual, y blindaje CRUD en `CreateSIMCard`/`UpdateSIMCard`. | `[x]` |
+| **FALLA-MOV-010** | 19/Nov | Backend / SIM Retiro Total | `SIMCard.update({ activoId: undefined, estado: 'BAJA' })` conservaba `this.props.activoId` bloqueando `SIM_RETIRO` / `SIM_RETIRO_TOTAL` hacia `BAJA`, y `SIM_RETIRO_TOTAL` no respetaba el orden `dto.simCardIds` al aplicar `simStates`. Resuelto con `SIMCard.retirarDeActivo()` y ordenamiento explícito en `RegisterMovement` + `MovementCreateFormComponent`. | `[x]` |
+| **FALLA-MNT-001** | 20/Nov | Frontend / Mantenimiento | En `maintenance-drawer.component.ts`, `activoAsociado` era una propiedad plana mutada dentro de un `.subscribe()`, impidiendo en Angular 21 *zoneless* propagar el activo a `app-maintenance-workflow-actions` y encender la Alerta de Viabilidad Financiera (>40% del precio de compra). Resuelto convirtiendo `activoAsociado` en `signal<Activo | null>(null)` y agregando `:host { display: block; }` a `maintenance-create-form.component.ts`. | `[x]` |
+| **FALLA-LOC-002** | 20/Nov | Backend / Ubicaciones | `NominatimGeocodingService` lanzaba excepción HTTP 500 en `GET /api/locations/reverse-geocode` cuando OpenStreetMap/Nominatim fallaba o tardaba demasiado. Resuelto con `AbortSignal.timeout(4000)` y degradación controlada a `{ address: "", city: "" }`. | `[x]` |
 
 ---
 
