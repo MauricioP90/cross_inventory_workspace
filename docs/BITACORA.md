@@ -30,7 +30,7 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   - Conexión directa a servicios corporativos de producción: **PostgreSQL remoto**, **Keycloak SSO corporativo** y **Almacenamiento S3**.
 * **Estado de Avance (Viernes 13/Nov/2026)**:
   1. ✅ **Software Base del SO Instalado y Verificado al 100%**:
-     - Node.js `v22.23.5` (LTS)
+     - Node.js `v24.22.3` (LTS — actualizado el 23/Nov/2026 desde `v22.23.5` por parches de seguridad de nov/2026 y ciclo de soporte hasta abril de 2028)
      - pnpm `12.18.0`
      - PM2 `7.1.2` (Demonio inicializado)
      - Nginx `1.28.3`

@@ -9,7 +9,7 @@ Este archivo sirve como puente de conocimiento para que la nueva sesión del asi
 ### 🖥️ Servidor de Producción (`svcoinv`) - Estado del Despliegue (Pausado 13/Nov/2026)
 * **Acceso**: `user180@svcoinv` en `~/desarrollo/cross_Inventory`
 * **Herramientas Instaladas y Validadas**:
-  - Node.js `v22.23.5`
+  - Node.js `v24.22.3` (actualizado el 23/Nov/2026 desde `v22.23.5`)
   - Git `2.53.0`
   - pnpm `12.18.0`
   - PM2 `7.1.2`
