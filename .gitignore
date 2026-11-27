@@ -1,6 +1,12 @@
 # Formatos binarios y documentos Word/Excel de referencia local (se permiten las guías .md en docs/)
 docs/formatos_oficiales/
 
+# Variables de entorno y certificados privados locales
+.env
+.env.*
+*.pem
+*.key
+
 # Scripts temporales, logs y previsualizaciones de depuración
 *.log
 email_preview*.html

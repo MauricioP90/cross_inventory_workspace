@@ -1,0 +1,6 @@
+[submodule "inventory-node"]
+	path = inventory-node
+	url = https://github.com/MauricioP90/Inventario_TIC.git
+[submodule "inventory-angular"]
+	path = inventory-angular
+	url = https://github.com/MauricioP90/-inventario_TIC_frontend.git
