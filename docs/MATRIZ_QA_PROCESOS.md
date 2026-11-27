@@ -30,11 +30,12 @@
 | ID | Proceso / Flujo de Negocio | Criticidad | Roles Involucrados | Unitaria | E2E Playwright | Estado Final QA |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
 | **QA-SEC-01** | Inicio de sesión corporativo SSO Keycloak e inyección JWT detrás de Nginx | 🔴 Alta | Todos | ➖ N/A | ✅ `global_audit_sweep.spec.ts` | ✅ Certificado |
-| **QA-SEC-02** | Protección de rutas UI por Guards (`adminGuard`, `simCardGuard`, `maintenanceGuard`) | 🔴 Alta | `admin`, `TECNICO`, `AUXILIAR`, `CONSULTOR` | ➖ N/A | ⏳ Pendiente multi-rol | 🔍 Por Auditar QA |
-| **QA-SEC-03** | Bloqueo RBAC en endpoints REST y Swagger `/api-docs` exclusivo `admin` | 🔴 Alta | `admin` vs otros | ➖ N/A | ⏳ Pendiente API audit | 🔍 Por Auditar QA |
-| **QA-SEC-04** | Hashing `scrypt` + patrón *Write-Only* en clave maestra de telemetría | 🔴 Alta | `admin`, Agente M2M | ✅ `test_security_suite.ts` | ➖ N/A | ✅ Certificado |
-| **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | `admin`, `TECNICO`, `AUXILIAR` | ✅ `test_security_suite.ts` | ⏳ Pendiente carga UI >10MB | 🔍 Por Auditar QA |
+| **QA-SEC-02** | Protección de rutas UI por Guards (`adminGuard` -> `catalogs:access` / `super_admin`, `simCardGuard`, `maintenanceGuard`) | 🔴 Alta | Todos (6 Perfiles) | ✅ `test_security_suite.ts` | ⏳ Actualizar multi-rol | 🔍 Por Auditar QA |
+| **QA-SEC-03** | Bloqueo RBAC dinámico por permiso (`requirePermission`) y Swagger `/api-docs` exclusivo `super_admin` | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ⏳ Pendiente API audit | 🔍 Por Auditar QA |
+| **QA-SEC-04** | Hashing `scrypt` + patrón *Write-Only* en clave maestra de telemetría | 🔴 Alta | `super_admin`, Agente M2M | ✅ `test_security_suite.ts` | ➖ N/A | ✅ Certificado |
+| **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | Operativos | ✅ `test_security_suite.ts` | ⏳ Pendiente carga UI >10MB | 🔍 Por Auditar QA |
 | **QA-SEC-06** | Rate Limiting (fuerza bruta auth telemetría 5/15m y Magic Links 25/15m) | 🟡 Media | Público / M2M | ➖ N/A | ⏳ Pendiente prueba estrés | 🔍 Por Auditar QA |
+| **QA-SEC-07** | Matriz Dinámica de 6 Roles y Permisos (`/catalogs` ➔ Roles y Permisos, `PUT /api/role-permissions/:role`, inmutabilidad `super_admin`) | 🔴 Alta | `super_admin` | ✅ `test_security_suite.ts` | ✅ `15_rbac_matriz_maker_checker_y_movimientos_ux.spec.ts` (`RBAC-MAT-01`) | ✅ Certificado |
 
 ---
 
@@ -73,6 +74,8 @@
 | **QA-MOV-04** | Rechazo físico de traslado: atomicidad ACID (`UnitOfWork`), movimiento retorno automático y apertura automática de mantenimiento | 🔴 Alta | `admin`, `AUXILIAR`, Receptor | ✅ `test_acid.ts` | ✅ `08_movimientos_excepciones_rechazos_anulacion.spec.ts` | ✅ Certificado |
 | **QA-MOV-05** | Recepción/Rechazo público vía *Magic Link* sin Keycloak y caducidad estricta a 7 días (168h) | 🔴 Alta | Público (Token) | ✅ `test_security_suite.ts` | ✅ `09_movimientos_magic_link_y_documentos.spec.ts` | ✅ Certificado |
 | **QA-MOV-06** | Generación e impresión aislada (`iframe`) de formatos oficiales (`GF-FO-29`, `DP-PR-01`, `MEMORANDOS`, `COM-CS30`, incluyendo listado SIMs) | 🟡 Media | Todos con acceso a Movimientos | ➖ N/A | ✅ `04` + `09_movimientos_magic_link_y_documentos.spec.ts` | ✅ Certificado |
+| **QA-MOV-07** | Flujo *Maker-Checker* `HURTO_PERDIDA` (Paso 1 no-admin -> `PENDING`; Paso 2 `admin`/`super_admin` -> `BAJA` + SIM `POR_REPOSICION`) y restricción `BAJA_ACTIVO` | 🔴 Alta | `super_admin`, `admin`, `coordinador`, `tecnico`, `auxiliar_inventario` | ✅ `test_security_suite.ts` | ✅ `05` (`MOV-AI-09`) + `15` (`MOV-HURTO-01`) | ✅ Certificado |
+| **QA-MOV-08** | UX de Envíos (`/movements`): Formulario colapsable, Tabla compacta vs. Tarjetas, filtros facetados, pills de placas y paginación | 🟡 Media | Operativos + `consultor` | ➖ N/A | ✅ `15` (`MOV-UX-01`) + regresión `05`–`10` | ✅ Certificado |
 
 ---
 
@@ -92,7 +95,8 @@
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
 | **QA-TEL-01** | Evaluación Haversine de latido normal, tránsito autorizado y controversia fuera de sede | 🔴 Alta | Agente M2M / `admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-01`, `TEL-02`) | ✅ Certificado |
 | **QA-TEL-02** | Detección prioritaria Anti-Sabotaje (`PERMISOS_UBICACION_REVOCADOS`, `GPS_DESACTIVADO`, `isMock`) y adaptación de plantilla Wasapi | 🔴 Alta | Agente M2M / `admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-03`) | ✅ Certificado |
-| **QA-TEL-03** | Calibración de geocerca, cargos WhatsApp y lectura de resumen en Catálogos | 🟡 Media | `admin` | ➖ N/A | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-04`) | ✅ Certificado |
+| **QA-TEL-03** | Calibración de geocerca, cargos WhatsApp y lectura de resumen en Catálogos | 🟡 Media | `super_admin` | ➖ N/A | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-04`) | ✅ Certificado |
+| **QA-TEL-04** | Bandeja de Controversias GPS paginada (`Pendientes` / `Resueltas`), cierre con justificación (`PATCH /resolve`), acceso a Traslado y auto-normalización al recibir latido `CONFORME` | 🔴 Alta | `super_admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-05`) | ✅ Certificado |
 
 ---
 

@@ -250,17 +250,22 @@ Las siguientes reglas de negocio han sido identificadas, modeladas y validadas e
 4. **Ventana Anti-Spam (*Cooldown*)**: Suprime alertas repetitivas dentro de `cooldownHours` si la ubicación reportada permanece en un radio de `<= 1.0 km` respecto a la alerta anterior, **excepto** cuando ocurre una transición nueva hacia evento Anti-Sabotaje o se fuerza manualmente.
 5. **Autenticación Híbrida y Credencial Maestra Protegida**: El agente móvil reporta mediante `X-Device-Api-Key` (validada con `timingSafeEqual`) y desbloquea su panel técnico mediante `POST /api/telemetry/admin-auth` contra el hash `scrypt` persistido en BD (protegido contra fuerza bruta a `5 req / 15 min`).
 
-### 8.6. Matriz de Control de Acceso por Roles (RBAC - Keycloak)
+### 8.6. Matriz Dinámica de Control de Acceso por Roles (RBAC - 6 Perfiles Keycloak + Gobernanza en BD)
+El sistema implementa una jerarquía de **6 perfiles** gobernada en tiempo real mediante la tabla `role_permissions` (`RolePermissionService`, endpoints `/api/role-permissions` y pestaña **🔐 Roles y Permisos** en `/catalogs` exclusiva para `super_admin`):
+
 | Rol | Alcance y Restricciones |
 | :--- | :--- |
-| **`admin`** | Control total del sistema, gestión de catálogos (`/catalogs`), configuración de telemetría, visualización contable (precios de compra), acceso exclusivo a documentación Swagger (`/api-docs`). |
-| **`TECNICO`** | Operación de inventario, traslados y módulo de mantenimiento. Bloqueado en el acceso al módulo de SIM Cards (`simCardGuard`) y administración de catálogos. |
-| **`AUXILIAR_INVENTARIO`** | Operación de inventario, SIM Cards, traslados y responsables. Bloqueado en el acceso al módulo de mantenimiento (`maintenanceGuard`) y catálogos. |
-| **`CONSULTOR`** | Solo lectura operativa sobre inventario, reportes y consultas autorizadas; sin permisos de mutación administrativa ni mantenimiento. |
+| **`super_admin`** | **Gobernanza Total (Inmutable)**: Acceso total e inmutable a todos los módulos operativos más exclusividad por defecto sobre Catálogos Maestros (`/catalogs`: Tipos, Modelos, Áreas, Cargos, Apps Software, Destinatarios de Notificaciones, Telemetría y Clave Maestra TI), Documentación OpenAPI (`/api-docs`) y administración en caliente de la **Matriz de Roles y Permisos** (`/api/role-permissions`). |
+| **`admin`** | **Administrador Operativo**: Creación, edición y baja definitiva de activos (`BAJA_ACTIVO`), visualización y edición de `precioCompra` (UI y JSON API), CRUD completo y reposición de SIM Cards (`/sim-cards`), gestión de software en equipos, aprobación inmediata o en Paso 2 de reportes de `HURTO_PERDIDA` (`movements:approve_baja`), gestión completa de Mantenimiento, Ubicaciones, Responsables y Reportes. Sin acceso por defecto a `/catalogs` ni `/api-docs`. |
+| **`coordinador`** | Consulta de Dashboard, Activos, Ubicaciones, Movimientos, SIM Cards (solo lectura), Responsables, Mantenimiento (solo lectura) y Reportes. Puede editar activos (sin crear, sin ver/editar `precioCompra` y sin gestionar software), gestionar ubicaciones y responsables, operar movimientos/anulaciones y radicar reportes de `HURTO_PERDIDA` con denuncio policial obligatorio (**Maker-Checker Paso 1**: queda en estado `PENDING` esperando aprobación de `admin`/`super_admin`). Bloqueado en `BAJA_ACTIVO`, Catálogos y Swagger. |
+| **`tecnico`** | Consulta de Dashboard, Activos, Ubicaciones, Movimientos, SIM Cards (**solo lectura** para verificar chips asociados a equipos), Responsables y Reportes. Puede editar activos y gestionar software instalado (sin `precioCompra`), operar mantenimiento completo (abrir, iniciar, escalar, cerrar fichas), operar movimientos/anulaciones y radicar `HURTO_PERDIDA` (**Paso 1 -> Pendiente Aprobación**). Bloqueado en `BAJA_ACTIVO`, Catálogos y Swagger. |
+| **`auxiliar_inventario`** | Consulta de Dashboard, Activos, Ubicaciones, Movimientos, SIM Cards (solo lectura), Responsables y Reportes. Puede gestionar responsables, operar movimientos/anulaciones y radicar `HURTO_PERDIDA` (**Paso 1 -> Pendiente Aprobación**). Sin crear/editar activos ni SIMs, sin `precioCompra`. Bloqueado en `BAJA_ACTIVO`, Mantenimiento (`maintenanceGuard`), Catálogos y Swagger. |
+| **`consultor`** | Solo lectura operativa sobre Dashboard, Activos (sin `precioCompra`), Ubicaciones, Movimientos, SIM Cards, Responsables y Reportes; sin permisos de creación/edición/anulación. Bloqueado en Mantenimiento (`maintenanceGuard`), Catálogos y Swagger. |
 
 ---
 
 ## ✅ 9. Checklist de Arranque para Futuros Agentes en Nuevos Proyectos
+
 
 Al crear un proyecto nuevo basado en estos lineamientos, verifique los siguientes puntos antes de darlo por listo:
 

@@ -13,14 +13,29 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   * Contenedor `keycloak` (Keycloak en el puerto `8180` local con tema `flota-macarena`) -> **Activo**.
   * Contenedor `minio` (MinIO S3 en el puerto `9000` API / `9001` Consola Web, bucket `inventario-docs`) -> **Activo**.
 * **Base de Datos (PostgreSQL)**:
-  * **35 migraciones aplicadas** en el orden correspondiente (última ejecutada: `AddAdmiteSimToTipoActivos1783200000000` para `tipo_activos.admite_sim`).
-* **Proyectos Locales**:
-  * **Backend (`inventory-node`)**: Compilación exitosa (`npm run build`) y batería unitaria `npm run test:security` (**35/35** pruebas exitosas).
-  * **Frontend (`inventory-angular`)**: Verificación estricta de tipos exitosa (`npx tsc --noEmit` con **0** errores).
+  * **38 migraciones en código fuente** aplicables en limpio (incluyendo `CreateRolePermissionsTable1783400000000` y `AddTelemetryResolutionFields1783500000000`).
+* **Proyectos Locales y QA Automatizado**:
+  * **Backend (`inventory-node`)**: Compilación `npm run build` (**0** errores) y suite `npm run test:security` (**58/58** pruebas exitosas).
+  * **Frontend (`inventory-angular`)**: Verificación estricta de tipos (`npx tsc -p tsconfig.app.json --noEmit`) y compilación (`npm run build`) exitosas con **0** errores.
+  * **E2E (`inventory-e2e`)**: Suite conjunta Playwright ejecutada contra la pila real (`4200` / `3000` / `8180` / `5433`) con **55/55** pruebas exitosas en 15 archivos.
 
 ---
 
 ## 🕒 2. Historial de Cambios Recientes
+
+### G. Matriz RBAC de 6 Roles, Rediseño UX Movimientos, Ciclo de Controversias GPS y Certificación E2E (26–27/Nov/2026) [COMPLETADA]
+* **Gobernanza RBAC Dinámica y *Maker-Checker***:
+  - Matriz dinámica de 6 perfiles (`super_admin` inmutable, `admin`, `coordinador`, `tecnico`, `auxiliar_inventario`, `consultor`) persistida en tabla `role_permissions` con pestaña `🔐 Roles y Permisos` en `/catalogs`, flujo *Maker-Checker* de 2 pasos en `HURTO_PERDIDA` y restricción `BAJA_ACTIVO`.
+  - Corregido en `RoleMiddleware.ts` (`toPlainEntityClone`) para invocar `.toJSON()` al sanitizar `precioCompra` en entidades de dominio (incluyendo vistas públicas por *Magic Link*).
+* **Modularización y Lineamiento `< 600` Líneas**:
+  - Refactorizados componentes y servicios extensos en módulos < 500 líneas (`HttpApiEmailService` + `EmailHtmlTemplates`, `role-permissions.defaults`, `sim-transfer-section` + `sim-device-ops-section`, componentes de vista/paginación/filtros de Movimientos y templates `.html` externos).
+* **UX de Movimientos (`/movements`) y Controversias GPS (`/catalogs` ➔ Telemetría)**:
+  - Vista por defecto en Tabla compacta con conmutador `☰ Tabla` / `⊞ Tarjetas`, formulario `+ Nuevo Movimiento` colapsable (auto-abierto con `?new=1&search=`), filtros facetados y paginación.
+  - Bandeja paginada de Controversias (`⏳ Pendientes` / `✅ Resueltas`), modal de cierre auditado (`PATCH /api/telemetry/controversies/:id/resolve`) y auto-normalización automática tras latido `CONFORME`.
+  - Corregida reactividad Signal de `#search-tipos` (`searchTiposTerm = signal('')`) en `TiposTabComponent` y límites configurables en `RateLimitMiddleware.ts`.
+* **Validación Final**: `test:security` (**58/58**), build Angular (`0` errores) y Playwright E2E conjunto (**55/55** en 15 archivos, incluyendo auditoría global de 9 módulos sin hallazgos).
+
+---
 
 ### F. Migración y Despliegue en Servidor de Producción (`svcoinv`) (13/Nov/2026) [EN PAUSA - RETOMA EL MARTES]
 * **Servidor**: `user180@svcoinv`
@@ -1524,6 +1539,22 @@ Por favor verifique la ubicación física del dispositivo o repórtelo de inmedi
   * [`13_telemetria_gps_y_antisabotaje.spec.ts`](file:///home/tecnologia17/desarrollo/inventory-e2e/tests/13_telemetria_gps_y_antisabotaje.spec.ts): **2 / 2 passed** (`TEL-01`..`TEL-04`).
   * [`14_dashboard_y_reportes_csv.spec.ts`](file:///home/tecnologia17/desarrollo/inventory-e2e/tests/14_dashboard_y_reportes_csv.spec.ts): **2 / 2 passed** (`REP-01`..`REP-03`).
   * [`global_audit_sweep.spec.ts`](file:///home/tecnologia17/desarrollo/inventory-e2e/tests/global_audit_sweep.spec.ts): **9 / 9 módulos passed** (con aserción estricta `0` errores JS/HTTP).
+
+---
+
+### R. Alineación y Blindaje de Matriz RBAC (5 Roles) en Backend y Frontend (26/Nov/2026)
+* **Objetivo**: Eliminar inconsistencias entre permisos visuales de Angular y endpoints del backend dejando una política uniforme para los 5 roles (`admin`, `coordinador`, `tecnico`, `auxiliar_inventario`, `consultor`).
+* **Cambios en Backend (`inventory-node`)**:
+  * [`RoleMiddleware.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/middleware/RoleMiddleware.ts): Añadidas utilidades `isAdminRequest()`, `sanitizeActivoForRole()` y `sanitizeMovementForRole()`.
+  * [`SIMCardRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/SIMCardRoutes.ts): Creación (`POST /`) y edición/reposición (`PUT /:id`) restringidas exclusivamente a `admin` (`coordinador`, `auxiliar_inventario` y `consultor` en solo lectura).
+  * [`MaintenanceRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/MaintenanceRoutes.ts): Escritura (`POST /`, `PATCH /:id`) restringida a `admin` y `tecnico`; `coordinador` mantenido en solo lectura (`GET /`).
+  * [`MovementController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/MovementController.ts): Bloqueo explícito HTTP `403` si un rol distinto de `admin` intenta registrar `HURTO_PERDIDA`; anulación (`cancel`) conservada para los 4 roles operativos (`admin`, `coordinador`, `tecnico`, `auxiliar_inventario`).
+  * [`ActivoController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/ActivoController.ts) y `MovementController`: Supresión de `precioCompra` (`previousPrecioCompra` / `newPrecioCompra` en historial de auditoría y activos embebidos en movimientos/Magic Link) para peticiones no-`admin`, e impedimento de mutación de `precioCompra` en `PUT /api/activos/:placa` por no-`admin`.
+  * [`test_security_suite.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/test_security_suite.ts): Agregadas 5 pruebas unitarias de RBAC y sanitización (**40/40 Exitosas**).
+* **Cambios en Frontend (`inventory-angular`)**:
+  * [`role.service.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/auth/services/role.service.ts), [`sim-cards.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/features/sim-cards/presentation/pages/sim-cards/sim-cards.component.ts) y [`add-sim-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-sim-drawer.component.ts): Nueva señal `canManageSimCards` (solo `admin`).
+  * [`add-activo-drawer.component.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/components/drawer/add-activo-drawer.component.ts): Nueva señal `canManageSoftware` (`admin` y `tecnico`), retirando botones de software para `coordinador`.
+* **Documentación**: Actualizada matriz oficial en [`ARQUITECTURA_Y_LINEAMIENTOS.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/ARQUITECTURA_Y_LINEAMIENTOS.md#L253-L261).
 
 ---
 
