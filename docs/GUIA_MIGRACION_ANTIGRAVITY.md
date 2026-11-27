@@ -4,30 +4,68 @@ Este archivo sirve como puente de conocimiento para que la nueva sesión del asi
 
 ---
 
-## 🚀 1. Estado Actual del Sistema y Despliegue en Servidor
+## 🚀 1. Estado Actual del Sistema, Nuevo Entorno y Despliegue en Servidor
 
-### 🖥️ Servidor de Producción (`svcoinv`) - Estado del Despliegue (Pausado 13/Nov/2026)
+### 📦 Repositorios Oficiales (Workspace Modular)
+* **Raíz / Workspace + Documentación**: `https://github.com/MauricioP90/cross_inventory_workspace.git` (rama `main`, incluye `.gitmodules`).
+* **Backend (`inventory-node`)**: `https://github.com/MauricioP90/Inventario_TIC.git` (`work`: `http://git.macarena.loc/mauricio.parra/Inventario_TIC.git`).
+* **Frontend (`inventory-angular`)**: `https://github.com/MauricioP90/-inventario_TIC_frontend.git` (`work`: `http://git.macarena.loc/mauricio.parra/inventario_TIC_frontend.git`).
+* **Suite E2E Playwright (`inventory-e2e`)**: `https://github.com/MauricioP90/inventario_TIC_e2e.git` (`work`: `http://git.macarena.loc/mauricio.parra/inventario_TIC_e2e.git`).
+
+### 🛠️ Cómo Ejecutar el Proyecto en un Nuevo Entorno (Desde Cero)
+1. **Clonar con submódulos**:
+   ```bash
+   git clone --recursive https://github.com/MauricioP90/cross_inventory_workspace.git cross_Inventory
+   cd cross_Inventory
+   ```
+   *(Si ya estaba clonado sin submódulos: `git submodule update --init --recursive`. Para actualizar ambos submódulos a `main`: `git submodule foreach "git checkout main && git pull origin main"`).*
+2. **Instalar dependencias**:
+   ```bash
+   cd inventory-node && npm install
+   cd ../inventory-angular && npm install
+   ```
+3. **Levantar infraestructura base (entorno local)**:
+   * **Keycloak (`:8180`) + MinIO S3 (`:9000` / `:9001`, bucket `inventario-docs`)**:
+     ```bash
+     cd inventory-node && docker compose -f docker-compose-keycloak.yml up -d
+     ```
+   * **PostgreSQL (`:5433` por defecto en dev)**: contenedor o instancia local con base `inventario`, usuario `admin`, clave `admin123` (o según `.env`).
+4. **Configurar variables y entornos**:
+   * Copiar `inventory-node/.env.example` ➔ `inventory-node/.env` y ajustar credenciales de BD, Keycloak y S3/MinIO (más Wasapi y correo si aplica).
+   * En Angular, validar `src/environments/environment.ts` (dev) y `src/environments/environment.prod.ts` (prod).
+5. **Migrar BD y compilar (⚠️ Orden estricto según entorno)**:
+   * **Desarrollo (`NODE_ENV=development`)**: `cd inventory-node && npm run migration:run` (**38 migraciones**; lee `.ts` en `src/`).
+   * **Producción (`NODE_ENV=production`)**: **compilar primero** para generar `.js` en `dist/`:
+     ```bash
+     cd inventory-node && npm run build && npm run migration:run
+     ```
+6. **Arrancar aplicación**:
+   * **Local**: `cd inventory-node && npm run dev` (`:3000`) y `cd inventory-angular && npm start` (`:4200`).
+   * **E2E opcional (en PC/QA)**: `git clone https://github.com/MauricioP90/inventario_TIC_e2e.git inventory-e2e && cd inventory-e2e && npm install && npx playwright install chromium && npx playwright test` (**55/55** pruebas).
+   * **Unitaria rápida backend (sin BD)**: `cd inventory-node && npm run build && npm run test:security` (**58/58** pruebas).
+
+---
+
+### 🖥️ Servidor de Producción (`svcoinv`) - Estado Actual del Despliegue (Actualizado 27/Nov/2026)
 * **Acceso**: `user180@svcoinv` en `~/desarrollo/cross_Inventory`
 * **Herramientas Instaladas y Validadas**:
   - Node.js `v24.22.3` (actualizado el 23/Nov/2026 desde `v22.23.5`)
-  - Git `2.53.0`
-  - pnpm `12.18.0`
-  - PM2 `7.1.2`
-  - Nginx `1.28.3`
-* **Carpetas del Proyecto**:
-  - `~/desarrollo/cross_Inventory/inventory-node` (Dependencias `pnpm install` listas)
-  - `~/desarrollo/cross_Inventory/inventory-angular`
-* **📍 Dónde se Retoma el Martes**:
-  - **Paso 2**: Completar el archivo `~/desarrollo/cross_Inventory/inventory-node/.env` con los datos de conexión de producción:
-    * PostgreSQL: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
-    * Keycloak: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`.
-    * Storage S3: `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`.
-  - **Paso 3**: Correr migraciones de base de datos (`npm run migration:run`).
-  - **Paso 4**: Compilar e iniciar Backend con PM2 (`npm run build && pm2 start dist/index.js --name "inventory-backend" && pm2 save`).
-  - **Paso 5**: Configurar `environment.prod.ts` en `inventory-angular` con la URL de Keycloak de producción.
-  - **Paso 6**: Compilar Frontend (`pnpm install && npm run build`).
-  - **Paso 7**: Configurar Nginx para servir el Frontend y el proxy `/api/`.
-  - **Paso 8 (Keycloak Login y Recuperación de Contraseña)**: Verificar en el Realm de producción (*Realm Settings ➔ Login*) que *Forgot password* esté desactivado (**OFF**) para canalizar restablecimientos vía Mesa de Ayuda, o bien configurar un servidor **SMTP corporativo directo con TLS/STARTTLS** en *Realm Settings ➔ Email* si se habilita autogestión.
+  - Git `2.53.0`, pnpm `12.18.0`, PM2 `7.1.2`, Nginx `1.28.3`
+* **Ya completado en `svcoinv`**:
+  - ✅ Pull actualizado de `inventory-node` e `inventory-angular`.
+  - ✅ Build Angular de producción generado en `~/desarrollo/cross_Inventory/inventory-angular/dist/flota-macarena`.
+  - ✅ Build Backend ejecutado y **38/38 migraciones aplicadas en BD** (incluyendo `CreateRolePermissionsTable1783400000000` y `AddTelemetryResolutionFields1783500000000`).
+* **📍 Pendiente en `svcoinv` para encender en producción**:
+  1. **Completar `~/desarrollo/cross_Inventory/inventory-node/.env`** con los accesos definitivos que entregue infraestructura:
+     * **Keycloak real**: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `SESSION_SECRET`.
+     * **Storage S3 real**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_PUBLIC_URL`.
+     * **PostgreSQL / Correo / Wasapi**: validar host, credenciales y `CORS_ORIGIN`.
+  2. **Frontend si cambia la URL de Keycloak**: actualizar `keycloak.url` en `inventory-angular/src/environments/environment.prod.ts` y volver a correr `npm run build`.
+  3. **Iniciar/reiniciar Backend con PM2**: `cd ~/desarrollo/cross_Inventory/inventory-node && pm2 start dist/index.js --name "inventory-backend" && pm2 save` (o `pm2 restart inventory-backend`).
+  4. **Configurar Nginx** para servir `inventory-angular/dist/flota-macarena/browser` y hacer proxy de `/api/` al puerto `3000`.
+  5. **Keycloak Roles y Recuperación de Contraseña**:
+     * Asignar el Realm Role **`SUPER_ADMIN`** al usuario administrador principal (necesario para `/catalogs` y `🔐 Roles y Permisos`).
+     * En *Realm Settings ➔ Login*, mantener *Forgot password* en **OFF** (flujo vía Mesa de Ayuda) o configurar **SMTP TLS/STARTTLS** en *Realm Settings ➔ Email*.
 
 ---
 
