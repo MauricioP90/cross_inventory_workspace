@@ -5,7 +5,8 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 > [!NOTE]
 > Documentación complementaria obligatoria en `docs/`:
 > * [ARQUITECTURA_Y_LINEAMIENTOS.md](./ARQUITECTURA_Y_LINEAMIENTOS.md) (reglas de Arquitectura Hexagonal, límite `< 600` líneas por archivo `.ts`, Angular Signals y QA).
-> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **58/58** seguridad + **55/55** Playwright E2E).
+> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **64/64** seguridad + Playwright E2E **16 specs**).
+> * [GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md](./GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md) (runbook de healthcheck `/api/health`, diagnóstico de fallas HTTP y pruebas autenticadas Keycloak / cURL / Swagger).
 > * [BITACORA.md](./BITACORA.md) y [CONTROL_FALLAS.md](./CONTROL_FALLAS.md).
 
 ---
