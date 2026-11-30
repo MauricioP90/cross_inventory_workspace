@@ -31,7 +31,7 @@
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
 | **QA-SEC-01** | Inicio de sesión corporativo SSO Keycloak e inyección JWT detrás de Nginx | 🔴 Alta | Todos | ➖ N/A | ✅ `global_audit_sweep.spec.ts` | ✅ Certificado |
 | **QA-SEC-02** | Protección de rutas UI por Guards (`adminGuard` -> `catalogs:access` / `super_admin`, `simCardGuard`, `maintenanceGuard`) | 🔴 Alta | Todos (6 Perfiles) | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-02`) | ✅ Certificado |
-| **QA-SEC-03** | Bloqueo RBAC dinámico por permiso (`requirePermission`) y Swagger `/api-docs` exclusivo `super_admin` | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-03`) | ✅ Certificado |
+| **QA-SEC-03** | Bloqueo RBAC dinámico (`requirePermission`) y Swagger `/api/docs` 1-clic (`ticket` single-use + cookie `HttpOnly` HMAC + solo lectura en prod) | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-03`) | ✅ Certificado |
 | **QA-SEC-04** | Hashing `scrypt` + patrón *Write-Only* en clave maestra de telemetría | 🔴 Alta | `super_admin`, Agente M2M | ✅ `test_security_suite.ts` | ➖ N/A | ✅ Certificado |
 | **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | Operativos | ✅ `test_security_suite.ts` | ✅ `09` + `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-05`) | ✅ Certificado |
 | **QA-SEC-06** | Rate Limiting (fuerza bruta auth telemetría 5/15m y Magic Links configurable) | 🟡 Media | Público / M2M | ➖ N/A | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-06`) | ✅ Certificado |
