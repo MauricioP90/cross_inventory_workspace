@@ -17,7 +17,7 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 * **Proyectos Locales y QA Automatizado**:
   * **Backend (`inventory-node`)**: Compilación `npm run build` (**0** errores) y suite `npm run test:security` (**58/58** pruebas exitosas).
   * **Frontend (`inventory-angular`)**: Verificación estricta de tipos (`npx tsc -p tsconfig.app.json --noEmit`) y compilación (`npm run build`) exitosas con **0** errores.
-  * **E2E (`inventory-e2e`)**: Suite conjunta Playwright ejecutada contra la pila real (`4200` / `3000` / `8180` / `5433`) con **55/55** pruebas exitosas en 15 archivos.
+  * **E2E (`inventory-e2e`)**: Suite Playwright ampliada a **16 archivos / 59 pruebas** (corrida previa de **55/55** + nuevas **4/4** de seguridad multi-rol/Swagger/archivos/rate-limit + regresión **12/12** en RBAC/9 módulos tras blindaje de guards).
 
 ---
 
@@ -33,7 +33,11 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   - Vista por defecto en Tabla compacta con conmutador `☰ Tabla` / `⊞ Tarjetas`, formulario `+ Nuevo Movimiento` colapsable (auto-abierto con `?new=1&search=`), filtros facetados y paginación.
   - Bandeja paginada de Controversias (`⏳ Pendientes` / `✅ Resueltas`), modal de cierre auditado (`PATCH /api/telemetry/controversies/:id/resolve`) y auto-normalización automática tras latido `CONFORME`.
   - Corregida reactividad Signal de `#search-tipos` (`searchTiposTerm = signal('')`) en `TiposTabComponent` y límites configurables en `RateLimitMiddleware.ts`.
-* **Validación Final**: `test:security` (**58/58**), build Angular (`0` errores) y Playwright E2E conjunto (**55/55** en 15 archivos, incluyendo auditoría global de 9 módulos sin hallazgos).
+* **Cierre Pre-Producción y Certificación Security E2E (`30/Nov/2026`)**:
+  - Agregados `GET /api/health` (con ping real a PostgreSQL `SELECT 1`), manejador global de errores JSON en `index.ts`, `FRONTEND_URL` y `FILE_STORAGE_FORCE_PATH_STYLE` en `.env.example`/`NodemailerEmailService.ts`, y `super_admin` en `keycloak-realm-dev.json`.
+  - Blindados `RoleService.ensureMatrixLoaded()`, `adminGuard`, `simCardGuard` y `maintenanceGuard` (espera asíncrona de `role_permissions` en recarga y redirección corregida de `/inventory` a `/products`).
+  - Certificados en `inventory-e2e` (`16_seguridad_rbac_multiroles_y_limites.spec.ts`) los ítems `QA-SEC-02`, `QA-SEC-03`, `QA-SEC-05` y `QA-SEC-06` (**100% de la Matriz QA en estado `✅ Certificado`**).
+* **Validación Final**: `test:security` (**58/58**), build Angular (`0` errores) y Playwright E2E (**55/55** corrida previa + **4/4** `spec 16` + **12/12** regresión `15` y auditoría global).
 
 ---
 

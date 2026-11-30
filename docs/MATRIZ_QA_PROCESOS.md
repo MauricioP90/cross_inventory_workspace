@@ -30,11 +30,11 @@
 | ID | Proceso / Flujo de Negocio | Criticidad | Roles Involucrados | Unitaria | E2E Playwright | Estado Final QA |
 | :--- | :--- | :---: | :--- | :---: | :---: | :--- |
 | **QA-SEC-01** | Inicio de sesión corporativo SSO Keycloak e inyección JWT detrás de Nginx | 🔴 Alta | Todos | ➖ N/A | ✅ `global_audit_sweep.spec.ts` | ✅ Certificado |
-| **QA-SEC-02** | Protección de rutas UI por Guards (`adminGuard` -> `catalogs:access` / `super_admin`, `simCardGuard`, `maintenanceGuard`) | 🔴 Alta | Todos (6 Perfiles) | ✅ `test_security_suite.ts` | ⏳ Actualizar multi-rol | 🔍 Por Auditar QA |
-| **QA-SEC-03** | Bloqueo RBAC dinámico por permiso (`requirePermission`) y Swagger `/api-docs` exclusivo `super_admin` | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ⏳ Pendiente API audit | 🔍 Por Auditar QA |
+| **QA-SEC-02** | Protección de rutas UI por Guards (`adminGuard` -> `catalogs:access` / `super_admin`, `simCardGuard`, `maintenanceGuard`) | 🔴 Alta | Todos (6 Perfiles) | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-02`) | ✅ Certificado |
+| **QA-SEC-03** | Bloqueo RBAC dinámico por permiso (`requirePermission`) y Swagger `/api-docs` exclusivo `super_admin` | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-03`) | ✅ Certificado |
 | **QA-SEC-04** | Hashing `scrypt` + patrón *Write-Only* en clave maestra de telemetría | 🔴 Alta | `super_admin`, Agente M2M | ✅ `test_security_suite.ts` | ➖ N/A | ✅ Certificado |
-| **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | Operativos | ✅ `test_security_suite.ts` | ⏳ Pendiente carga UI >10MB | 🔍 Por Auditar QA |
-| **QA-SEC-06** | Rate Limiting (fuerza bruta auth telemetría 5/15m y Magic Links 25/15m) | 🟡 Media | Público / M2M | ➖ N/A | ⏳ Pendiente prueba estrés | 🔍 Por Auditar QA |
+| **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | Operativos | ✅ `test_security_suite.ts` | ✅ `09` + `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-05`) | ✅ Certificado |
+| **QA-SEC-06** | Rate Limiting (fuerza bruta auth telemetría 5/15m y Magic Links configurable) | 🟡 Media | Público / M2M | ➖ N/A | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-06`) | ✅ Certificado |
 | **QA-SEC-07** | Matriz Dinámica de 6 Roles y Permisos (`/catalogs` ➔ Roles y Permisos, `PUT /api/role-permissions/:role`, inmutabilidad `super_admin`) | 🔴 Alta | `super_admin` | ✅ `test_security_suite.ts` | ✅ `15_rbac_matriz_maker_checker_y_movimientos_ux.spec.ts` (`RBAC-MAT-01`) | ✅ Certificado |
 
 ---
