@@ -114,8 +114,8 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 * **📍 Pendiente en `svcoinv` para puesta en marcha**:
   1. **Completar `~/desarrollo/cross_Inventory/inventory-node/.env`** con credenciales reales definitivas de infraestructura:
      * **Keycloak**: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `SESSION_SECRET`.
-     * **Almacenamiento S3**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_PUBLIC_URL`.
-     * **PostgreSQL / Correo / Wasapi / CORS**: confirmar valores de producción.
+     * **Almacenamiento S3**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_PUBLIC_URL`, `FILE_STORAGE_FORCE_PATH_STYLE` (`true` para MinIO; `false` si S3 usa virtual-hosted style).
+     * **URLs Frontend / CORS / Correo / Wasapi / PostgreSQL**: `FRONTEND_URL` (obligatorio para *Magic Links* en WhatsApp y correo), `CORS_ORIGIN` y credenciales reales.
   2. **Frontend si cambia el host/puerto de Keycloak**: revisar `inventory-angular/src/environments/environment.prod.ts` (`keycloak.url` usa por defecto `:8180` sobre el mismo hostname; si usa URL corporativa dedicada como `https://sso...`, actualizar y correr `npm run build`).
   3. **Iniciar/reiniciar Backend con PM2**:
      ```bash
@@ -123,11 +123,12 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
      pm2 start dist/index.js --name "inventory-backend" && pm2 save
      # (o pm2 restart inventory-backend si ya existía)
      ```
-  4. **Configurar Nginx** (plantilla base acorde a `environment.prod.ts`, que en puertos `80`/`443` apunta a `/api`):
+  4. **Configurar Nginx** (plantilla base acorde a `environment.prod.ts`, que en puertos `80`/`443` apunta a `/api`, permitiendo adjuntos de hasta 10 MB en Base64):
      ```nginx
      server {
          listen 80;
          server_name inventario.flotalamacarena.com;
+         client_max_body_size 20m;
 
          root /home/user180/desarrollo/cross_Inventory/inventory-angular/dist/flota-macarena/browser;
          index index.html;
