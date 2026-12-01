@@ -32,10 +32,10 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
    ```
    *(Si ya estaba clonado sin submódulos: `git submodule update --init --recursive`. Para sincronizar ambos submódulos con su rama `main`: `git submodule foreach "git checkout main && git pull origin main"`).*
 
-2. **Instalar dependencias (Node.js LTS `>= 20`)**:
+2. **Instalar dependencias (Node.js LTS `>= 20` + `pnpm`, lockfile estricto `pnpm-lock.yaml`)**:
    ```bash
-   cd inventory-node && npm install
-   cd ../inventory-angular && npm install
+   cd inventory-node && pnpm install --frozen-lockfile
+   cd ../inventory-angular && pnpm install --frozen-lockfile
    cd ..
    ```
 
@@ -118,12 +118,13 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
      * **Almacenamiento S3**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_PUBLIC_URL`, `FILE_STORAGE_FORCE_PATH_STYLE` (`true` para MinIO; `false` si S3 usa virtual-hosted style).
      * **URLs Frontend / CORS / Correo / Wasapi / PostgreSQL**: `FRONTEND_URL` (obligatorio para *Magic Links* en WhatsApp y correo), `CORS_ORIGIN` y credenciales reales.
   2. **Frontend si cambia el host/puerto de Keycloak**: revisar `inventory-angular/src/environments/environment.prod.ts` (`keycloak.url` usa por defecto `:8180` sobre el mismo hostname; si usa URL corporativa dedicada como `https://sso...`, actualizar y correr `npm run build`).
-  3. **Iniciar/reiniciar Backend con PM2**:
+  3. **Iniciar/reiniciar Backend con PM2 (con timestamp `--time`) y rotación nativa Linux (`logrotate`, 0 `npm`)**:
      ```bash
      cd ~/desarrollo/cross_Inventory/inventory-node
-     pm2 start dist/index.js --name "inventory-backend" && pm2 save
+     pm2 start dist/index.js --name "inventory-backend" --time && pm2 save
      # (o pm2 restart inventory-backend si ya existía)
      ```
+     Configurar `/etc/logrotate.d/pm2-inventory` (`copytruncate`, `maxsize 20M`, `rotate 15`, `compress`, `delaycompress`) para rotar `/home/user180/.pm2/logs/*.log` sin instalar módulos externos por `npm`. Ver detalle en [MANUAL_ADMINISTRADOR.md](./MANUAL_ADMINISTRADOR.md#paso-63--dónde-quedan-los-logs-y-rotación-segura-logrotate-nativo-0-npm).
   4. **Configurar Nginx** (plantilla base acorde a `environment.prod.ts`, que en puertos `80`/`443` apunta a `/api`, permitiendo adjuntos de hasta 10 MB en Base64):
      ```nginx
      server {

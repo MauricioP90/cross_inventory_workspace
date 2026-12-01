@@ -51,6 +51,11 @@ curl -fsS http://localhost:8180/realms/Inventory-realm/.well-known/openid-config
 # (En producción, reemplazar http://localhost:8180 por el valor de KEYCLOAK_SERVER_URL en .env)
 ```
 
+### Ubicación exacta y rotación de Logs
+El backend Node.js (`inventory-node`) no genera archivos propios: imprime eventos y errores (`[ExpressError]`) a `stdout`/`stderr`:
+* **Producción (`svcoinv` con PM2)**: se almacenan en `~/.pm2/logs/inventory-backend-out.log` y `~/.pm2/logs/inventory-backend-error.log` (y Nginx en `/var/log/nginx/error.log`). Mantener `DB_LOGGING=false` en `.env` y configurar **`logrotate` nativo de Linux** en `/etc/logrotate.d/pm2-inventory` (`copytruncate`, `maxsize 20M`, `rotate 15`, `compress`) para limitar espacio en disco sin depender de `npm` ni de `pm2-logrotate`. Ver [MANUAL_ADMINISTRADOR.md](./MANUAL_ADMINISTRADOR.md#paso-63--dónde-quedan-los-logs-y-rotación-segura-logrotate-nativo-0-npm).
+* **Desarrollo Local**: visibles en la terminal donde corre `pnpm run dev` / `npm run dev` (y errores del cliente Angular en `DevTools ➔ Console / Network`).
+
 > [!WARNING]
 > En modo producción (`NODE_ENV=production`), si `SESSION_SECRET` no está definido o mantiene el valor de ejemplo inseguro, el backend aborta intencionalmente el arranque al iniciar (`throw new Error(...)` en `index.ts`). Revisar siempre `pm2 logs inventory-backend` si el proceso entra en bucle de reinicios.
 

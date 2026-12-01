@@ -153,25 +153,49 @@ curl -i https://inventario.flotalamacarena.com/api/health
 # Esperado: HTTP 200 {"status":"Operacional","database":"connected",...}
 ```
 
-### Paso 6.2 — Comandos Esenciales en `svcoinv`
+### Paso 6.2 — Comandos Esenciales en `svcoinv` (con `pnpm`)
 ```bash
-# Estado y logs del backend Node.js
+# Estado y logs del backend Node.js (ubicados en ~/.pm2/logs/)
 pm2 status
 pm2 logs inventory-backend --lines 100
+pm2 logs inventory-backend --err --lines 100   # Solo errores (stderr)
 
 # Verificar proxy inverso Nginx (debe incluir client_max_body_size 20m;)
 sudo nginx -t
 sudo systemctl status nginx
+sudo tail -n 50 /var/log/nginx/error.log
 
 # Aplicar futuras actualizaciones de código y migraciones (orden obligatorio en producción)
 cd ~/desarrollo/cross_Inventory/inventory-node
-git pull origin main && npm install && npm run build && npm run migration:run
+git pull origin main && pnpm install --frozen-lockfile && pnpm run build && pnpm run migration:run
 pm2 restart inventory-backend
 ```
 
+### Paso 6.3 — Dónde quedan los Logs y Rotación Segura (`logrotate` nativo, 0 `npm`)
+El backend escribe únicamente hacia `stdout`/`stderr`; **PM2** los persiste en `~/.pm2/logs/inventory-backend-out.log` y `~/.pm2/logs/inventory-backend-error.log`. Para evitar usar `npm` o instalar `pm2-logrotate` en el servidor, se recomienda rotarlos con **`logrotate` nativo de Linux** (mantenido por el SO, sin paquetes JS adicionales) y mantener `DB_LOGGING=false` en `.env`:
+
+```bash
+sudo tee /etc/logrotate.d/pm2-inventory > /dev/null <<'EOF'
+/home/user180/.pm2/logs/*.log {
+    daily
+    rotate 15
+    maxsize 20M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
+EOF
+
+# Prueba en seco (dry-run) sin esperar al día siguiente
+sudo logrotate -d /etc/logrotate.d/pm2-inventory
+```
+*(Si `logrotate` solicita usuario/grupo explícito en `svcoinv`, añadir `su user180 <grupo>` según `id user180`. Se recomienda además arrancar PM2 con `--time` para registrar fecha/hora en cada línea).*
+
 > 📸 **Insertar Captura `ADM-12` (Healthcheck y PM2 status).**
 
-### Paso 6.3 — Checklist Mensual de Respaldos (Backups)
+### Paso 6.4 — Checklist Mensual de Respaldos (Backups)
 - [ ] **PostgreSQL**: respaldo periódico (`pg_dump`) de la base `inventario` (contiene activos, movimientos, matriz `role_permissions` y logs de telemetría).
 - [ ] **Almacenamiento S3 / MinIO**: respaldo o replicación del bucket `inventario-docs` (soportes PDF/imágenes de actas y guías).
 - [ ] **Keycloak**: exportación periódica del realm `Inventory-realm` (roles y usuarios).
