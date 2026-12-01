@@ -48,53 +48,37 @@ El backend ya cuenta con el endpoint productivo y el middleware híbrido de aute
 ### Endpoint de Latido (Heartbeat)
 * **Método y Ruta**: `POST /api/telemetry/heartbeat`
 * **Autenticación Máquina-a-Máquina (M2M)**:
-  * Header: `X-Device-Api-Key: <DEVICE_TELEMETRY_API_KEY>`
-  * Valor por defecto en desarrollo (`.env`): `flm-telemetry-secret-key-2026`
-  * *Ventaja*: No requiere sesión humana en Keycloak para operar en segundo plano.
+  * Header: `X-Device-Api-Key: <DEVICE_TELEMETRY_API_KEY>` (en desarrollo `.env`: `flm-telemetry-secret-key-2026`; en producción usar secreto dedicado).
+  * *Ventaja*: No requiere sesión humana en Keycloak para operar en segundo plano (`deviceOrKeycloakAuth`).
+* **Precondición del Tipo de Activo**: `TipoActivo.admiteTelemetria` (o `admiteSoftware` como respaldo) debe estar activo; de lo contrario el backend responde **`400 Bad Request`**.
 
-### Payload Enviado por el Dispositivo (JSON)
+### Payload Procesado por el Backend (`TelemetryController.ts`)
+Campos actualmente extraídos y evaluados por [`TelemetryController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/TelemetryController.ts#L78-L98) y [`RegisterDeviceHeartbeat.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/application/use-cases/telemetry/RegisterDeviceHeartbeat.ts):
 ```json
 {
   "placa": "1528-003000",
   "latitud": 4.1420,
   "longitud": -73.6266,
-  "precisionMetros": 5.2,
-  "bateriaNivel": 85,
-  "bateriaCargando": false,
-  "redTipo": "WIFI",
   "ipAddress": "192.168.1.55",
-  "proveedor": "fused",
+  "toleranceKm": 1.5,
   "isMock": false,
   "tamperingAlert": "PERMISOS_UBICACION_REVOCADOS"
 }
 ```
 > [!NOTE]
-> `tamperingAlert` es un campo opcional enviado únicamente cuando el usuario revoca permisos (`PERMISOS_UBICACION_REVOCADOS`), apaga el GPS manualmente (`GPS_DESACTIVADO`) o se detectan coordenadas simuladas (`MOCK_LOCATION_DETECTED`). En este escenario, la app transmite las últimas coordenadas registradas en memoria segura y su IP local sin fallar silenciosamente.
-  "ipAddress": "192.168.1.55"
-}
-```
+> * `tamperingAlert` es opcional y se envía cuando el usuario revoca permisos (`PERMISOS_UBICACION_REVOCADOS`), apaga el GPS (`GPS_DESACTIVADO`) o se detectan coordenadas simuladas (`MOCK_LOCATION_DETECTED`). En ese escenario, la app transmite las últimas coordenadas conocidas y su IP local sin fallar silenciosamente.
+> * Si el cliente Android envía atributos adicionales de diagnóstico (`precisionMetros`, `bateriaNivel`, `bateriaCargando`, `redTipo`, `proveedor`), actualmente `TelemetryController.ts` no los persiste ni procesa en base de datos (pendiente de evaluar si se agregan en futura iteración).
 
 ### Respuesta del Servidor (`201 Created`)
-```json
-{
-  "id": "uuid-del-log",
-  "activoId": "uuid-del-activo",
-  "placa": "1528-003000",
-  "latitud": 4.142,
-  "longitud": -73.6266,
-  "expectedLocationId": "uuid-sede-esperada",
-  "detectedLocationId": "uuid-sede-mas-cercana",
-  "distanceKm": 0.12,
-  "isAuthorized": true,
-  "controversyReason": null,
-  "ipAddress": "192.168.1.55",
-  "createdAt": "2026-11-06T14:00:00.000Z"
-}
-```
+`log.toJSON()` incluye los campos de evaluación geocercada (`id`, `activoId`, `placa`, `reportedCoords`, `reportedIp`, `expectedLocationId`, `expectedLocationName`, `detectedLocationId`, `detectedLocationName`, `distanceKm`, `status`, `alertSent`, `observaciones`, `reportedAt` y campos de resolución):
+* Si `status === 'CONFORME'`, el backend ejecuta **auto-normalización (`AUTO_NORMALIZADA`)**: cierra automáticamente controversias previas que estuvieran abiertas para ese activo.
+* Si `status === 'CONTROVERSIA_UBICACION'`, dispara alerta por correo + WhatsApp Wasapi respetando la ventana anti-spam (`cooldownHours`, salvo `forceAlert` o detección activa de sabotaje).
 
-### Endpoint de Validación de Administración TI (✅ Operativo y Verificado)
+### Endpoint de Validación de Administración TI (✅ Operativo y Endurecido)
 * **Método y Ruta**: `POST /api/telemetry/admin-auth`
-* **Autenticación**: `X-Device-Api-Key`
+* **Autenticación**: `X-Device-Api-Key` (`deviceOrKeycloakAuth`)
+* **Rate Limiting Estricto (`adminAuthRateLimiter`)**: Máximo **`5` intentos cada `15` minutos** por IP (`trust proxy = 1`); al excederse responde **`429 Too Many Requests`** con `Retry-After` y `retryAfterSeconds`.
+* **Almacenamiento Seguro**: `telemetry_settings.admin_password` se guarda y verifica mediante hash **`scrypt` + sal** en patrón *write-only* (nunca en texto plano).
 * **Payload Enviado**:
   ```json
   {
@@ -102,11 +86,17 @@ El backend ya cuenta con el endpoint productivo y el middleware híbrido de aute
     "password": "FLM#Admin2029"
   }
   ```
-* **Respuesta**: `200 OK` (`authorized: true`) o `401 Unauthorized` (`authorized: false`).
-* **Propósito**: Permite revocar o cambiar la clave técnica centralizadamente desde el servidor sin riesgo de secuestro local.
+* **Respuestas**: `200 OK` (`authorized: true`), `401 Unauthorized` (`authorized: false`), `400 Bad Request` o `429 Too Many Requests`.
+* **Propósito**: Permite revocar o cambiar la clave técnica centralizadamente desde `Catálogos ➔ 📡 Telemetría y Geocerca` sin riesgo de secuestro local.
 * **Jerarquía de Autenticación Híbrida**:
-  * **Con Red / Online**: El dispositivo consulta el endpoint y valida contra la contraseña maestra activa en la base de datos (`telemetry_settings.admin_password`, ej. `FLM#Admin2029`), actualizada desde el portal web en Catálogos.
-  * **Sin Red / Fuera de Línea**: Si el servidor está inalcanzable o el equipo no tiene cobertura celular, la app valida mediante hash SHA-256 + Salt contra la clave maestra de emergencia `FLM#Admin2026`.
+  * **Con Red / Online**: El dispositivo consulta el endpoint y valida contra el hash `scrypt` activo en PostgreSQL (`telemetry_settings.admin_password`), actualizado desde el portal web.
+  * **Sin Red / Fuera de Línea**: Si el servidor está inalcanzable o el equipo no tiene cobertura celular, la app valida mediante hash SHA-256 + Salt en tiempo constante (`MessageDigest.isEqual`) contra la clave maestra de emergencia `FLM#Admin2026`.
+
+### Endpoints Web de Gobierno y Resolución (`inventory-angular` + `inventory-node`)
+* `GET /api/telemetry/overview` y `GET /api/telemetry/activos/:activoId` (límite de consulta optimizado a 200 registros).
+* `PUT /api/telemetry/settings`: actualiza radio de geocerca (km), ventana anti-spam (`cooldownHours`), activación de alertas, tipos monitoreados y nueva clave de TI (*write-only*).
+* `PATCH /api/telemetry/controversies/:id/resolve` (migración `1783500000000-AddTelemetryResolutionFields.ts`): cierre formal auditado con justificación obligatoria y soporte opcional para cerrar en lote todas las controversias abiertas del mismo activo.
+* **Healthcheck público para monitoreo previo**: `GET /api/health` (sin autenticación ni rate-limit general, verifica `SELECT 1` en PostgreSQL).
 
 ---
 
@@ -149,7 +139,8 @@ El backend ya cuenta con el endpoint productivo y el middleware híbrido de aute
 | **Fase 5.4** | 12/Nov/2026 | Perfeccionamiento de Camuflaje: Unificación en Acceso 1 (`FLM#Admin2026`), microbús estático, respuesta realista de login (*"Usuario o contraseña incorrectos"*) y modal creíble de recuperación de credenciales hacia Mesa de Ayuda. | ✅ Implementado y Verificado |
 | **Fase 5.5** | 12/Nov/2026 | Autenticación Administrativa Híbrida (Remota Backend + Offline Fallback): Integración con `POST /api/telemetry/admin-auth`, revocación centralizada en `inventory-node` y fallback local seguro SHA-256. | ✅ Implementado y Verificado |
 | **Fase 5.6** | 12/Nov/2026 | Detección Activa de Sabotaje (Anti-Tampering): Detección proactiva de revocación de permisos (`ACCESS_FINE_LOCATION`) o apagado de GPS, emitiendo latido de emergencia con `tamperingAlert` y últimas coordenadas registradas sin fallar silenciosamente. | ✅ Implementado y Verificado |
-| **Fase 5.7** | 17/Nov/2026 | Auditoría de Seguridad Integral & Hardening Fase 1: Comparación en tiempo constante (`MessageDigest.isEqual`), confinamiento de CA de usuario a `<debug-overrides>` en `network_security_config.xml`, y fail-safe de `SESSION_SECRET` en backend. | ✅ Implementado y Verificado |
+| **Fase 5.7** | 17/Nov/2026 | Auditoría de Seguridad Integral & Hardening Fase 1: Comparación en tiempo constante (`MessageDigest.isEqual`), confinamiento de CA de usuario a `<debug-overrides>` en `network_security_config.xml`, y fail-safe de `SESSION_SECRET` en backend (`fa4bef8`). | ✅ Implementado y Verificado |
+| **Fase 5.8** | 20–30/Nov/2026 | Evolución Backend/Web en `cross_Inventory`: hashing `scrypt` en `admin_password`, `adminAuthRateLimiter` (`429` tras 5 intentos/15m), regla `TipoActivo.admiteTelemetria`, migración `1783500000000` + `PATCH /controversies/:id/resolve` + auto-normalización `CONFORME` (`AUTO_NORMALIZADA`), `GET /api/health` y certificación QA/E2E (`QA-TEL-01..04`, `QA-SEC-06`, suites `13` y `16`). | ✅ Implementado y Certificado |
 
 ---
 
@@ -164,4 +155,17 @@ El backend ya cuenta con el endpoint productivo y el middleware híbrido de aute
 * **Ubicación de Descarga**:
   * APK compilado en PC: [`/home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk`](file:///home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk) *(18 MB)*.
   * APK en celular: `/sdcard/Download/ServiciosFLM.apk`.
+
+---
+
+## 🚀 7. Checklist de Continuación al Retomar en `inventory-telemetry-agent`
+
+Cuando abras el workspace `/home/tecnologia17/desarrollo/inventory-telemetry-agent`, los focos prioritarios recomendados son:
+
+1. **Manejo explícito de HTTP `429 Too Many Requests` (`adminAuthRateLimiter`)**: verificar que el diálogo de acceso TI en Android informe claramente al técnico cuando el backend bloquee por 15 minutos tras 5 intentos fallidos (sin hacer *fallback* silencioso que burle el bloqueo si hubo conectividad).
+2. **Preparación de Build `release` para Producción (`svcoinv`)**:
+   - Confirmar que la compilación **release** use `https://inventario.flotalamacarena.com` (sin `cleartextTraffic` hacia producción y con `<debug-overrides>` aislado únicamente a `debug`).
+   - Verificar sincronización de la clave `X-Device-Api-Key` (`DEVICE_TELEMETRY_API_KEY`) que se defina en `svcoinv`.
+3. **Evaluar telemetría de dispositivo adicional (opcional)**: decidir si en una próxima fase `inventory-node` debe persistir nivel de batería, `precisionMetros` y tipo de red que ya recopila el agente móvil.
+4. **Regresión física en POS / Android 11–17**: probar latido `CONFORME` post-controversia para verificar la auto-normalización (`AUTO_NORMALIZADA`) de extremo a extremo.
 
