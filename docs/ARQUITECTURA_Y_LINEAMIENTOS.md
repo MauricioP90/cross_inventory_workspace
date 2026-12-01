@@ -275,4 +275,5 @@ Al crear un proyecto nuevo basado en estos lineamientos, verifique los siguiente
 - [ ] **RBAC y Secretos**: ¿Todas las rutas HTTP tienen `requireRoles(...)`, Swagger está restringido a `admin`, las claves usan `scrypt` y `SESSION_SECRET` tiene *fail-safe* en producción?
 - [ ] **Archivos y Red**: ¿Están activos `FileSecurityValidator` (Magic Bytes + 10 MB), `RateLimitMiddleware`, `SecurityHeadersMiddleware` y `escapeHtml`?
 - [ ] **Pruebas y Trazabilidad QA**: ¿Existe suite unitaria de dominio/seguridad sin BD, un archivo `MATRIZ_QA_PROCESOS.md` actualizado con cada flujo creado, y el proyecto hermano Playwright `<proyecto>-e2e` con `global_audit_sweep.spec.ts`?
+- [ ] **Regla de Limpieza E2E (`db:clean-e2e`)**: El script `inventory-node/src/scripts/cleanup-e2e-data.ts` **NUNCA debe ejecutarse en modo destructivo (`--confirm`) sin validación explícita previa del usuario**, simulación `--dry-run` y respaldo `pg_dump` previo (y está bloqueado en `NODE_ENV=production`).
 

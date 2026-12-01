@@ -102,11 +102,14 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
      cd inventory-e2e && npm install && npx playwright install chromium
      npx playwright test   # 55/55 pruebas en 15 archivos
      ```
-   * **Limpieza segura de datos sintéticos E2E en BD local (bloqueada automáticamente en `NODE_ENV=production`)**:
+   * **Limpieza segura de datos sintéticos E2E en BD local (`src/scripts/cleanup-e2e-data.ts`)**:
+     > [!CAUTION]
+     > **NUNCA ejecutar este script en modo escritura (`--confirm`) sin validación previa del usuario.**
+     > Antes de confirmar cualquier borrado: (1) verificar que `.env` apunte a BD local/QA (`NODE_ENV !== 'production'`, bloqueado por código en prod), (2) tomar respaldo `pg_dump`, y (3) revisar el resultado de `--dry-run`.
      ```bash
      cd cross_Inventory/inventory-node
-     pnpm run db:clean-e2e -- --dry-run   # Simular conteo sin borrar
-     pnpm run db:clean-e2e                # Eliminar registros E2E conservando activos 1528-*, sedes y maestros reales
+     pnpm run db:clean-e2e                # Por defecto simula (--dry-run) con ROLLBACK sin borrar nada
+     pnpm run db:clean-e2e -- --confirm   # SOLO tras validación del usuario y backup previo
      ```
 
 ---
