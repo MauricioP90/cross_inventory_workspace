@@ -30,6 +30,9 @@ Este documento se divide en dos grandes bloques intencionalmente desacoplados:
    * Las operaciones de red lentas (correos, WhatsApp, webhooks) **nunca** se ejecutan dentro de una transacción abierta de base de datos. Se despachan asíncronamente **después del `COMMIT`** mediante Eventos de Dominio (`EventBus`).
 4. **Componentes Modulares y Cohesivos**:
    * Prohibido crear "archivos monolito" de +600 líneas en UI o controladores HTTP con lógica de negocio. Se prioriza la composición en subcomponentes especializados y casos de uso atómicos de responsabilidad única.
+5. **Tipado Estricto en Entidades de Dominio y Modelos (Cero `any`)**:
+   * Ninguna entidad de dominio (`domain/entities/`), entidad TypeORM (`typeorm/entities/`) ni modelo DTO/frontend (`domain/models/`) debe usar `any` (incluyendo relaciones hidratadas y arreglos anidados, usando `import type` o interfaces explícitas).
+   * *Aclaración técnica de seguridad*: eliminar `any` previene errores silenciosos de refactor y fugas accidentales al sanitizar propiedades sensibles; no reemplaza la validación en tiempo de ejecución en entradas HTTP ni las consultas parametrizadas (`$1, $2...`) del ORM contra inyección SQL, por lo que **ambos controles son obligatorios**.
 
 ---
 
@@ -269,7 +272,7 @@ El sistema implementa una jerarquía de **6 perfiles** gobernada en tiempo real 
 
 Al crear un proyecto nuevo basado en estos lineamientos, verifique los siguientes puntos antes de darlo por listo:
 
-- [ ] **Backend Hexagonal**: ¿Todas las reglas están en `domain/` y `application/` sin importar Express ni TypeORM?
+- [ ] **Backend Hexagonal y Tipado Estricto**: ¿Todas las reglas están en `domain/` y `application/` sin importar Express ni TypeORM, y todas las entidades/modelos están libres de `any` (con validación en runtime en fronteras HTTP + SQL parametrizado)?
 - [ ] **Mappers y Transacciones**: ¿Se usan `*Mapper.ts` y `UnitOfWork` para operaciones multi-entidad con eventos post-COMMIT?
 - [ ] **Frontend Modular**: ¿Angular usa `Standalone Components`, `Signals` e inyección contra repositorios abstractos?
 - [ ] **RBAC y Secretos**: ¿Todas las rutas HTTP tienen `requireRoles(...)`, Swagger está restringido a `admin`, las claves usan `scrypt` y `SESSION_SECRET` tiene *fail-safe* en producción?
