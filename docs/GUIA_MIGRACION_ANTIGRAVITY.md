@@ -102,14 +102,14 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
      cd inventory-e2e && npm install && npx playwright install chromium
      npx playwright test   # 55/55 pruebas en 15 archivos
      ```
-   * **Limpieza segura de datos sintéticos E2E en BD local (`src/scripts/cleanup-e2e-data.ts`)**:
+   * **Limpieza segura de datos sintéticos E2E en BD Docker local (`inventory-e2e/scripts/cleanup-e2e-data.mjs`)**:
      > [!CAUTION]
      > **NUNCA ejecutar este script en modo escritura (`--confirm`) sin validación previa del usuario.**
-     > Antes de confirmar cualquier borrado: (1) verificar que `.env` apunte a BD local/QA (`NODE_ENV !== 'production'`, bloqueado por código en prod), (2) tomar respaldo `pg_dump`, y (3) revisar el resultado de `--dry-run`.
+     > Vive aislado en `inventory-e2e` (nunca en `inventory-node` de producción) y bloquea ejecución fuera del contenedor local `inventario-postgres` (`NODE_ENV=production`, `DB_HOST` remoto o `DB_PORT != 5433`). Antes de confirmar: (1) tomar respaldo `pg_dump`, y (2) revisar primero la simulación (`ROLLBACK` por defecto).
      ```bash
-     cd cross_Inventory/inventory-node
-     pnpm run db:clean-e2e                # Por defecto simula (--dry-run) con ROLLBACK sin borrar nada
-     pnpm run db:clean-e2e -- --confirm   # SOLO tras validación del usuario y backup previo
+     cd inventory-e2e
+     npm run db:clean-e2e                # Por defecto simula (--dry-run) con ROLLBACK sin borrar nada
+     npm run db:clean-e2e -- --confirm   # SOLO tras validación del usuario y backup previo
      ```
 
 ---
