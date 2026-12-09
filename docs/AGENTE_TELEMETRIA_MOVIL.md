@@ -176,6 +176,8 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
 | **Fase 5.10** | 01/Dic/2026 | Preparación de Build `release` (`svcoinv`): aislamiento de `network_security_config.xml` (`debug` vs `main`), `BuildConfig` con `https://inventario.flotalamacarena.com` + `REQUIRE_HTTPS=true`, soporte `secrets.properties`/`release-key.properties`, R8 (`app-release-unsigned.apk`, 3.6 MB) y corrección en `inventory-node/RoleMiddleware.ts` (`DEVICE_TELEMETRY_API_KEY \|\| TELEMETRY_API_KEY`). | ✅ Preparado (falta firma `.jks` y clave `svcoinv`) |
 | **Fase 5.11** | 09/Dic/2026 | Telemetría de diagnóstico de hardware y red (E2E): `AndroidDeviceHealthProvider` en móvil + migración `1783600000000-AddTelemetryDeviceDiagnostics.ts` y sanitización en `inventory-node` + badges visuales en `inventory-angular` (`precisionMetros`, `gpsProveedor`, `bateriaNivel`, `bateriaCargando`, `redTipo`, `isMock`). | ✅ Implementado y Verificado |
 | **Fase 5.12** | 09/Dic/2026 | Certificación de regresión física en vivo (`M2006C3MG` / `1528-003000`): `CONFORME` (`0.10 km`), métricas reales (`10.83–10.92 m`, `fused`, batería `51–53%` cargando, `CELULAR`) y cierre automático `CONTROVERSIA_UBICACION` ➔ `RESUELTA (AUTO_NORMALIZADA)`. | ✅ Certificado en Smartphone *(pendiente POS)* |
+| **Fase 5.13** | 09/Dic/2026 | Normalización cruzada ADR-009: unificación de intervalo `60` min (`15..480`) en agente móvil (`55cabaa`) + compactación `refreshConformingSnapshot()` en `inventory-node` (`4bc7c58`, `test:security` 72/72). | ✅ Implementado y Certificado |
+| **Fase 5.14** | 09/Dic/2026 | Reforma White-Label Multi-Marca (`flm` vs `generic`) & Pulido UI/UX: tokens semánticos en `src/main`, `productFlavors` en Gradle (`flm` `3.6 MB` con Adaptive Icon centrado `#1A3254`; `generic` `3.4 MB` sin marca FLM), botón `➔ INGRESAR` balanceado y toggle de contraseña (`25/25` tests por flavor). | ✅ Implementado y Verificado |
 
 ---
 
@@ -187,7 +189,9 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
   * Equipo Xiaomi `M2006C3MG` (`1528-003000`): reporte `CONFORME` (`0.10 km`), métricas reales (`10.83–10.92 m`, `fused`, batería `51–53%` cargando, `CELULAR`) y cierre automático `CONTROVERSIA_UBICACION` ➔ `RESUELTA (AUTO_NORMALIZADA)`.
 * **Ubicación de Artefactos APK**:
   * APK legado de pruebas iniciales: [`/home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk`](file:///home/tecnologia17/desarrollo/inventory-telemetry-agent/ServiciosFLM.apk) *(18 MB)*.
-  * Build `release` optimizado con R8 (`Fase 5.10`): `app-release-unsigned.apk` *(3.6 MB; pendiente firma `.jks` y clave `DEVICE_TELEMETRY_API_KEY` definitiva de `svcoinv` para generar `app-release.apk`)*.
+  * Builds `release` optimizados con R8 (`Fase 5.14`):
+    * Flavor Flota La Macarena (`flm`): `app/build/outputs/apk/flm/release/app-flm-release-unsigned.apk` *(3.6 MB; pendiente firma `.jks` y clave `DEVICE_TELEMETRY_API_KEY` definitiva de `svcoinv`)*.
+    * Flavor White-Label (`generic`): `app/build/outputs/apk/generic/release/app-generic-release-unsigned.apk` *(3.4 MB)*.
 
 ---
 
