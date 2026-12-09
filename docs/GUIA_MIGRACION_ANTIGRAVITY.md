@@ -5,7 +5,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 > [!NOTE]
 > Documentación complementaria obligatoria en `docs/`:
 > * [ARQUITECTURA_Y_LINEAMIENTOS.md](./ARQUITECTURA_Y_LINEAMIENTOS.md) (reglas de Arquitectura Hexagonal, límite `< 600` líneas por archivo `.ts`, Angular Signals y QA).
-> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **64/64** seguridad + Playwright E2E **16 specs**).
+> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **86/86** seguridad + Playwright E2E **16 specs**).
 > * [GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md](./GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md) (runbook de healthcheck `/api/health`, diagnóstico de fallas HTTP y pruebas autenticadas Keycloak / cURL / Swagger).
 > * [BITACORA.md](./BITACORA.md) y [CONTROL_FALLAS.md](./CONTROL_FALLAS.md).
 
@@ -68,7 +68,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
    ```
    Ajustar para desarrollo local: `NODE_ENV=development`, `DB_HOST=127.0.0.1`, `DB_PORT=5433`, `DB_USER=admin`, `DB_PASSWORD=admin123`, `DB_NAME=inventario`, `KEYCLOAK_SERVER_URL=http://localhost:8180`, `FILE_STORAGE_ENDPOINT=http://localhost:9000`, `FILE_STORAGE_ACCESS_KEY=minioadmin`, `FILE_STORAGE_SECRET_KEY=minioadmin`, `FILE_STORAGE_PUBLIC_URL=http://localhost:9000/inventario-docs`.
 
-5. **Ejecutar migraciones (38 migraciones en código fuente)**:
+5. **Ejecutar migraciones (40 migraciones en código fuente)**:
    * En **desarrollo** (`NODE_ENV=development`):
      ```bash
      cd inventory-node && npm run migration:run
@@ -90,7 +90,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 7. **Ejecutar pruebas automatizadas**:
    * **Unitaria / Seguridad / Dominio backend (sin BD)**:
      ```bash
-     cd cross_Inventory/inventory-node && npm run build && npm run test:security   # 58/58
+     cd cross_Inventory/inventory-node && npm run build && npm run test:security   # 86/86
      ```
    * **Verificación estática frontend**:
      ```bash
@@ -120,7 +120,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 * **Ya completado en `svcoinv`**:
   * ✅ Código actualizado vía `git pull` en `inventory-node` (`a9f71be`) e `inventory-angular` (`c5a3274`).
   * ✅ Build Angular generado en `~/desarrollo/cross_Inventory/inventory-angular/dist/flota-macarena`.
-  * ✅ Build Backend compilado y **38/38 migraciones aplicadas en PostgreSQL** (incluyendo `CreateRolePermissionsTable1783400000000` y `AddTelemetryResolutionFields1783500000000`).
+  * ✅ Build Backend compilado y **40/40 migraciones aplicadas en PostgreSQL** (incluyendo `CreateRolePermissionsTable1783400000000`, `AddTelemetryResolutionFields1783500000000` y `CreateTelemetryDeviceAuthTables1783700000000`).
 * **📍 Pendiente en `svcoinv` para puesta en marcha**:
   1. **Completar `~/desarrollo/cross_Inventory/inventory-node/.env`** con credenciales reales definitivas de infraestructura:
      * **Keycloak**: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `SESSION_SECRET`.
@@ -193,7 +193,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 * **Seguridad, RBAC y Rate Limit**: `src/infrastructure/security/RolePermissionService.ts`, `role-permissions.catalog.ts`, `src/infrastructure/database/entities/RolePermissionEntity.ts`, `src/infrastructure/http/middleware/RoleMiddleware.ts`, `RateLimitMiddleware.ts` (`API_RATE_LIMIT_MAX`, `MAGIC_LINK_RATE_LIMIT_MAX`), `src/infrastructure/http/routes/RolePermissionRoutes.ts`.
 * **Movimientos y Soportes**: `src/domain/entities/Movement.ts`, `Activo.ts`, `src/application/use-cases/movement/{RegisterMovement,DispatchMovement,ReceiveMovement,RejectMovement,CancelMovement}.ts`, `MovementController.ts`, `MovementRoutes.ts`.
 * **Telemetría y Correo**: `src/application/use-cases/telemetry/{RegisterDeviceHeartbeat,GetActivoTelemetry,ResolveTelemetryControversy}.ts`, `TelemetryController.ts`, `TelemetryRoutes.ts`, `src/infrastructure/services/{HttpApiEmailService,EmailHtmlTemplates}.ts`.
-* **Áreas y Migraciones**: `src/domain/entities/Area.ts`, `AreaController.ts`, `src/infrastructure/persistence/typeorm/migrations/` (38 migraciones hasta `1783500000000`).
+* **Áreas y Migraciones**: `src/domain/entities/Area.ts`, `AreaController.ts`, `src/infrastructure/persistence/typeorm/migrations/` (40 migraciones hasta `1783700000000`).
 
 ### 🎨 Frontend (`inventory-angular`)
 * **RBAC y Auth**: `src/app/core/auth/{services/role.service.ts,data/role-permissions.defaults.ts,guards/}`, `src/app/features/catalogs/presentation/components/roles-permisos-tab/`.

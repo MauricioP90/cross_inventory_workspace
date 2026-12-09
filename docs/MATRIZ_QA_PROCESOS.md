@@ -97,6 +97,8 @@
 | **QA-TEL-02** | Detección prioritaria Anti-Sabotaje (`PERMISOS_UBICACION_REVOCADOS`, `GPS_DESACTIVADO`, `isMock`) y adaptación de plantilla Wasapi | 🔴 Alta | Agente M2M / `admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-03`) | ✅ Certificado |
 | **QA-TEL-03** | Calibración de geocerca, cargos WhatsApp y lectura de resumen en Catálogos | 🟡 Media | `super_admin` | ➖ N/A | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-04`) | ✅ Certificado |
 | **QA-TEL-04** | Bandeja de Controversias GPS paginada (`Pendientes` / `Resueltas`), cierre con justificación (`PATCH /resolve`), acceso a Traslado y auto-normalización al recibir latido `CONFORME` | 🔴 Alta | `super_admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-05`) | ✅ Certificado |
+| **QA-TEL-05** | Enrolamiento QR/código único (`ENR-...`, TTL 10m), tokens M2M individuales `dtv1.`, anti-suplantación `403`, revocación `401`, RBAC `telemetry:enroll` y tabla centralizada de flota | 🔴 Alta | `super_admin`, `admin`, `tecnico` | ✅ `test_security_suite.ts` | ⏳ Pendiente spec UI | ✅ Cubierta (Backend + Build Web) |
+| **QA-TEL-06** | Historial compacto de telemetría por activo (vista ~5 filas con scroll hasta 200 registros) y exportación auditada CSV UTF-8 | 🟡 Media | Todos con `/products` | ➖ N/A | ⏳ Pendiente spec UI | ✅ Implementado (Build Web) |
 
 ---
 

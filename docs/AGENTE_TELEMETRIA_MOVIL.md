@@ -178,7 +178,7 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
 | **Fase 5.12** | 09/Dic/2026 | Certificación de regresión física en vivo (`M2006C3MG` / `1528-003000`): `CONFORME` (`0.10 km`), métricas reales (`10.83–10.92 m`, `fused`, batería `51–53%` cargando, `CELULAR`) y cierre automático `CONTROVERSIA_UBICACION` ➔ `RESUELTA (AUTO_NORMALIZADA)`. | ✅ Certificado en Smartphone *(pendiente POS)* |
 | **Fase 5.13** | 09/Dic/2026 | Normalización cruzada ADR-009: unificación de intervalo `60` min (`15..480`) en agente móvil (`55cabaa`) + compactación `refreshConformingSnapshot()` en `inventory-node` (`4bc7c58`, `test:security` 72/72). | ✅ Implementado y Certificado |
 | **Fase 5.14** | 09/Dic/2026 | Reforma White-Label Multi-Marca (`flm` vs `generic`) & Pulido UI/UX: tokens semánticos en `src/main`, `productFlavors` en Gradle (`flm` `3.6 MB` con Adaptive Icon centrado `#1A3254`; `generic` `3.4 MB` sin marca FLM), botón `➔ INGRESAR` balanceado y toggle de contraseña (`25/25` tests por flavor). | ✅ Implementado y Verificado |
-| **Fase 5.15** | 09/Dic/2026 | Diseño e implementación móvil de **Tokens Individuales (`dtv1`) + Tickets Efímeros de Enrolamiento (ADR-010)**: `EnrollWithTicketUseCase` (código corto `ENR-...` y QR JSON), `HttpTelemetryGateway.redeemEnrollmentTicket`, UI en `dialog_admin_config.xml` (`30/30` tests por flavor, `generic` `3.4 MB`). | ✅ Móvil Listo · ⏳ Pendiente Backend/Web (ver Sección 10) |
+| **Fase 5.15** | 09/Dic/2026 | Implementación completa **Tokens Individuales (`dtv1.`) + Tickets Efímeros de Enrolamiento (ADR-010)** entre Android (`EnrollWithTicketUseCase`, `dialog_admin_config.xml`, `30/30` tests), Backend (`CreateTelemetryDeviceAuthTables1783700000000`, `telemetry:enroll`, anti-suplantación `403`, `deviceEnrollRateLimiter` 20/15m) y Web (`TelemetryFleetTableComponent`, `TelemetryEnrollModalComponent`, historial 5 filas + CSV en `/products`, `86/86` suite seguridad). | ✅ Implementado (Móvil + Backend + Web) |
 
 ---
 
@@ -244,10 +244,10 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 
 ---
 
-## 🔐 10. Requerimiento Conjunto para `cross_Inventory`: Tokens Individuales por Dispositivo (`dtv1`) + Enrolamiento por Ticket Único (ADR-010)
+## 🔐 10. Implementación Conjunta para `cross_Inventory`: Tokens Individuales por Dispositivo (`dtv1`) + Enrolamiento por Ticket Único (ADR-010) — ✅ COMPLETADO
 
-> [!IMPORTANT]
-> **Para el agente de `cross_Inventory` (`inventory-node` + `inventory-angular`)**: esta sección contiene el contrato exacto ya implementado del lado Android (`inventory-telemetry-agent`, **Fase 5.15**, `30/30` tests pasando) para eliminar la dependencia de una `DEVICE_TELEMETRY_API_KEY` compartida globalmente.
+> [!NOTE]
+> **Estado (`09/Dic/2026`)**: Contrato implementado integralmente en Android (`inventory-telemetry-agent`, **Fase 5.15**, `30/30`), Backend (`inventory-node`, migración `1783700000000`, `TelemetryDeviceController.ts`, permiso granular `telemetry:enroll` habilitado por defecto en `super_admin`, `admin` y `tecnico`) y Portal Web (`inventory-angular`: tabla centralizada **Flota Monitoreada y Enrolamiento Rápido** en `/catalogs` ➔ Telemetría, modal QR reusable con código `ENR-XXXX-XXXX` + temporizador 10:00, e historial compacto de 5 filas con descarga CSV en `/products`). Mientras existan equipos legados sin migrar, `deviceOrKeycloakAuth` mantiene respaldo temporal con `DEVICE_TELEMETRY_API_KEY` salvo `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=false`.
 
 ### 1. Objetivo de Seguridad
 1. Ningún `.apk` distribuido debe llevar secretos globales embebidos en `secrets.properties` (`DEVICE_TELEMETRY_API_KEY=""`).
