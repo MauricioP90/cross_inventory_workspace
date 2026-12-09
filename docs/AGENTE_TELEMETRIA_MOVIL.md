@@ -178,6 +178,7 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
 | **Fase 5.12** | 09/Dic/2026 | Certificación de regresión física en vivo (`M2006C3MG` / `1528-003000`): `CONFORME` (`0.10 km`), métricas reales (`10.83–10.92 m`, `fused`, batería `51–53%` cargando, `CELULAR`) y cierre automático `CONTROVERSIA_UBICACION` ➔ `RESUELTA (AUTO_NORMALIZADA)`. | ✅ Certificado en Smartphone *(pendiente POS)* |
 | **Fase 5.13** | 09/Dic/2026 | Normalización cruzada ADR-009: unificación de intervalo `60` min (`15..480`) en agente móvil (`55cabaa`) + compactación `refreshConformingSnapshot()` en `inventory-node` (`4bc7c58`, `test:security` 72/72). | ✅ Implementado y Certificado |
 | **Fase 5.14** | 09/Dic/2026 | Reforma White-Label Multi-Marca (`flm` vs `generic`) & Pulido UI/UX: tokens semánticos en `src/main`, `productFlavors` en Gradle (`flm` `3.6 MB` con Adaptive Icon centrado `#1A3254`; `generic` `3.4 MB` sin marca FLM), botón `➔ INGRESAR` balanceado y toggle de contraseña (`25/25` tests por flavor). | ✅ Implementado y Verificado |
+| **Fase 5.15** | 09/Dic/2026 | Diseño e implementación móvil de **Tokens Individuales (`dtv1`) + Tickets Efímeros de Enrolamiento (ADR-010)**: `EnrollWithTicketUseCase` (código corto `ENR-...` y QR JSON), `HttpTelemetryGateway.redeemEnrollmentTicket`, UI en `dialog_admin_config.xml` (`30/30` tests por flavor, `generic` `3.4 MB`). | ✅ Móvil Listo · ⏳ Pendiente Backend/Web (ver Sección 10) |
 
 ---
 
@@ -240,4 +241,107 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 | **Estado de artefactos y certificación en Sección 6** | Solo mostraba la prueba del `10/Nov` (`18 MB`) sin reflejar el build R8 (`3.6 MB`) ni la certificación `M2006C3MG` del `09/Dic`. | ✅ Documentados ambos hitos y aclarado qué queda pendiente para firmar `app-release.apk`. |
 | **Cambios locales pendientes en `inventory-telemetry-agent`** | Tras el commit `6dfd0da`, el repo móvil tenía 4 archivos modificados sin commitear (`BITACORA.md`, `DeviceConfig.kt`, `MainActivity.kt`, `dialog_admin_config.xml`) más `MANUAL_USUARIO.md` en `15` min. | ✅ Normalizado (`60` min), probado (`24/24` en `./gradlew test`) y subido en commit `55cabaa` hacia `work/main` y `origin/main` (junto con Fase `5.13` en `BITACORA.md`). |
 | **Despliegue de migración `1783600000000` y firma `.apk`** | `AddTelemetryDeviceDiagnostics` debe ejecutarse en todo entorno nuevo/producción (`svcoinv`), y el APK release aún espera `.jks` + clave `svcoinv`. | ⏳ **Acción operativa**: en `svcoinv` correr `pnpm run build && pnpm run migration:run` al actualizar backend; en móvil firmar `app-release.apk` con keystore corporativo y validar en POS **Ciontek CS30 / Topwise T6D**. |
+
+---
+
+## 🔐 10. Requerimiento Conjunto para `cross_Inventory`: Tokens Individuales por Dispositivo (`dtv1`) + Enrolamiento por Ticket Único (ADR-010)
+
+> [!IMPORTANT]
+> **Para el agente de `cross_Inventory` (`inventory-node` + `inventory-angular`)**: esta sección contiene el contrato exacto ya implementado del lado Android (`inventory-telemetry-agent`, **Fase 5.15**, `30/30` tests pasando) para eliminar la dependencia de una `DEVICE_TELEMETRY_API_KEY` compartida globalmente.
+
+### 1. Objetivo de Seguridad
+1. Ningún `.apk` distribuido debe llevar secretos globales embebidos en `secrets.properties` (`DEVICE_TELEMETRY_API_KEY=""`).
+2. Cada dispositivo enrolado recibe un token único (`dtv1.<tokenId>.<secret>`) ligado en PostgreSQL a un único `activo_id` (`placa`).
+3. Un token comprometido **no puede falsificar otra placa** (`403 Forbidden`) y puede **revocarse individualmente en 1 clic** desde la web sin afectar al resto de la flota.
+
+### 2. Modelo de Datos en PostgreSQL (`inventory-node` — Nueva Migración TypeORM)
+1. **`telemetry_device_tokens`**:
+   * `id` (`uuid` PK)
+   * `activo_id` (`uuid` FK ➔ `activos.id` ON DELETE CASCADE, indexado)
+   * `placa` (`varchar(60)`)
+   * `token_hash` (`varchar(128)` — SHA-256 hex del `<secret>`)
+   * `token_prefix` (`varchar(24)` — ej. `dtv1.9f3a12bc`, seguro para mostrar en UI web y móvil)
+   * `device_fingerprint` (`varchar(160)` nullable — enviado por Android, ej. `"Xiaomi M2006C3MG (Android 10)"`)
+   * `status` (`varchar(20)` — `'ACTIVO'` | `'REVOCADO'`)
+   * `issued_by` (`varchar(150)`)
+   * `issued_at` (`timestamp` DEFAULT `now()`)
+   * `last_used_at` (`timestamp` nullable)
+   * `revoked_at` (`timestamp` nullable)
+   * `revoked_reason` (`varchar(200)` nullable)
+2. **`telemetry_enrollment_tickets`**:
+   * `id` (`uuid` PK)
+   * `activo_id` (`uuid` FK ➔ `activos.id` ON DELETE CASCADE)
+   * `placa` (`varchar(60)`)
+   * `code_hash` (`varchar(128)` — SHA-256 hex del código normalizado en mayúsculas sin espacios)
+   * `code_hint` (`varchar(24)` — opcional para auditoría, ej. `ENR-****-92PX`)
+   * `expires_at` (`timestamp` — **TTL recomendado: 10 minutos**)
+   * `consumed_at` (`timestamp` nullable — garantiza **uso único estricto**)
+   * `created_by` (`varchar(150)`)
+   * `created_at` (`timestamp` DEFAULT `now()`)
+
+### 3. Formato Exacto del Token y Contrato de Endpoints (`inventory-node`)
+
+#### Formato del Token:
+`dtv1.<tokenId_sin_guiones_o_uuid>.<secreto_aleatorio_hex_48>`
+* Al recibir `X-Device-Api-Key`:
+  * Si empieza por **`dtv1.`**: separar en 3 partes `[ 'dtv1', tokenId, secret ]`, buscar por `tokenId` (PK O(1)), validar `status === 'ACTIVO'`, calcular `sha256(secret)` y comparar con `token_hash` usando **`crypto.timingSafeEqual()`**. Actualizar `last_used_at` y adjuntar al request `(req as any).authenticatedDevice = { tokenId, activoId, placa, tokenPrefix }`.
+  * Si NO empieza por `dtv1.`: mantener temporalmente compatibilidad con `process.env.DEVICE_TELEMETRY_API_KEY` (desactivable a futuro con `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=false` en `.env`).
+* **Blindaje anti-suplantación en `TelemetryController.registerHeartbeat()`**:
+  * Si existe `req.authenticatedDevice`, verificar estrictamente que `req.body.placa.trim().toUpperCase() === req.authenticatedDevice.placa`. Si no coincide, rechazar con **`403 Forbidden`** (`"Token no autorizado para reportar la placa solicitada."`).
+
+#### Endpoints Requeridos:
+1. **`POST /api/telemetry/devices/:activoId/enrollment-ticket`** *(RBAC Web: `requirePermission('catalogs:access')` o rol autorizado)*
+   * Verifica que el activo exista y su `TipoActivo` admita telemetría (`admiteTelemetria` o `admiteSoftware`).
+   * Invalida tickets no consumidos previos del mismo `activoId` (opcional/recomendado) y crea uno nuevo con código aleatorio legible (ej. `ENR-XXXX-XXXX`, donde `X` es alfanumérico sin caracteres confusos) y `expires_at = NOW() + 10 min`.
+   * **Respuesta `201 Created`**:
+     ```json
+     {
+       "ticketId": "uuid",
+       "placa": "1528-003000",
+       "enrollmentCode": "ENR-8F3K-92PX",
+       "expiresAt": "2026-12-09T17:15:00.000Z",
+       "qrPayload": "{\"v\":1,\"serverUrl\":\"https://inventario.flotalamacarena.com\",\"placa\":\"1528-003000\",\"enrollmentCode\":\"ENR-8F3K-92PX\"}"
+     }
+     ```
+2. **`POST /api/telemetry/devices/enroll`** *(Público controlado con `adminAuthRateLimiter`, SIN `deviceOrKeycloakAuth`)*
+   * **Request enviado por la app Android (`HttpTelemetryGateway.redeemEnrollmentTicket`)**:
+     ```json
+     {
+       "placa": "1528-003000",
+       "enrollmentCode": "ENR-8F3K-92PX",
+       "deviceFingerprint": "Xiaomi M2006C3MG (Android 10)"
+     }
+     ```
+   * **Validación atómica en transacción**:
+     1. Buscar ticket vigente para esa `placa` con `consumed_at IS NULL AND expires_at > NOW()` y comparar `sha256(enrollmentCode.trim().toUpperCase())` con `timingSafeEqual()`.
+     2. Si no existe o expiró / ya fue usado ➔ **`410 Gone`** o **`401 Unauthorized`** con `{ "message": "Ticket de enrolamiento inválido, expirado o ya utilizado." }`.
+     3. Marcar `consumed_at = NOW()`.
+     4. Revocar cualquier `telemetry_device_tokens` `ACTIVO` previo del mismo `activo_id` (`revoked_reason = 'ROTACION_ENROLAMIENTO'`).
+     5. Emitir nuevo `telemetry_device_tokens` (`dtv1.<id>.<secret>`).
+   * **Respuesta esperada por Android (`201 Created`)**:
+     ```json
+     {
+       "placa": "1528-003000",
+       "deviceToken": "dtv1.<tokenId>.<secretHex>",
+       "tokenPrefix": "dtv1.<tokenId_8chars>",
+       "issuedAt": "2026-12-09T17:05:12.000Z"
+     }
+     ```
+3. **`GET /api/telemetry/devices/:activoId/tokens`** *(RBAC Web)*: lista estado de tokens emitidos (solo `tokenPrefix`, `status`, `deviceFingerprint`, `issuedAt`, `lastUsedAt`, `revokedAt`; **nunca** `tokenHash`).
+4. **`POST /api/telemetry/devices/tokens/:tokenId/revoke`** *(RBAC Web)*: revoca en 1 clic (`status = 'REVOCADO'`, `revoked_at = NOW()`). En el próximo latido de ese teléfono, `inventory-node` responderá **`401 Unauthorized`** y la app Android detendrá reintentos mostrando *"Token inválido/revocado"*.
+
+### 4. Requerimientos UI en `inventory-angular`
+1. En la **Ficha del Activo** (para equipos con `admiteTelemetria`) y/o en **`telemetria-tab`**:
+   * Botón **"🔐 Enrolar / Rotar Dispositivo"** que llame a `POST /api/telemetry/devices/:activoId/enrollment-ticket` y abra un modal mostrando:
+     * **Código QR** (usando `qrPayload`, con librería liviana o SVG/Canvas) + botón **"Copiar JSON QR"** (para pegar directo en el campo del diálogo móvil si se prueba por `scrcpy`/teclado).
+     * **Código corto en grande** (`ENR-8F3K-92PX`) + botón copiar + contador regresivo de vigencia (`10:00`).
+   * Badge del **token activo del dispositivo** (`dtv1.9f3a...`, `Último uso`, `Dispositivo`) con botón rojo **"Revocar Token"** con confirmación.
+
+### 5. Pruebas Requeridas en `inventory-node` (`test_security_suite.ts`)
+1. Emisión de ticket + canje exitoso devuelve `dtv1.` y marca `consumed_at`.
+2. Reuso del mismo ticket falla estrictamente (Single-Use).
+3. Ticket expirado (`expires_at < now`) es rechazado.
+4. Token `dtv1.` autenticado para placa `A` es rechazado con `403` si intenta enviar heartbeat para placa `B` (anti-suplantación).
+5. Token revocado es rechazado con `401 Unauthorized`.
+
 
