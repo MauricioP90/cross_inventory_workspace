@@ -62,12 +62,17 @@ Campos actualmente extraídos y evaluados por [`TelemetryController.ts`](file://
   "ipAddress": "192.168.1.55",
   "toleranceKm": 1.5,
   "isMock": false,
-  "tamperingAlert": "PERMISOS_UBICACION_REVOCADOS"
+  "tamperingAlert": "PERMISOS_UBICACION_REVOCADOS",
+  "precisionMetros": 14.5,
+  "gpsProveedor": "fused",
+  "bateriaNivel": 84,
+  "bateriaCargando": true,
+  "redTipo": "CELULAR"
 }
 ```
 > [!NOTE]
-> * `tamperingAlert` es opcional y se envía cuando el usuario revoca permisos (`PERMISOS_UBICACION_REVOCADOS`), apaga el GPS (`GPS_DESACTIVADO`) o se detectan coordenadas simuladas (`MOCK_LOCATION_DETECTED`). En ese escenario, la app transmite las últimas coordenadas conocidas y su IP local sin fallar silenciosamente.
-> * Si el cliente Android envía atributos adicionales de diagnóstico (`precisionMetros`, `bateriaNivel`, `bateriaCargando`, `redTipo`, `proveedor`), actualmente `TelemetryController.ts` no los persiste ni procesa en base de datos (pendiente de evaluar si se agregan en futura iteración).
+> * `tamperingAlert` es opcional y se envía cuando el usuario revoca permisos (`PERMISOS_UBICACION_REVOCADOS`), apaga el GPS (`GPS_DESACTIVADO`) o se detectan coordenadas simuladas (`MOCK_LOCATION_DETECTED`). En ese escenario, la app transmite las últimas coordenadas conocidas, su IP local y su estado de batería/red sin fallar silenciosamente.
+> * Desde la **Fase 5.11** (migración `1783600000000-AddTelemetryDeviceDiagnostics.ts`), `TelemetryController.ts` y `RegisterDeviceHeartbeat.ts` sanitizan y persisten en PostgreSQL los atributos opcionales `precisionMetros`, `gpsProveedor`, `bateriaNivel`, `bateriaCargando` y `redTipo`, mostrándose como indicadores en `inventory-angular`.
 
 ### Respuesta del Servidor (`201 Created`)
 `log.toJSON()` incluye los campos de evaluación geocercada (`id`, `activoId`, `placa`, `reportedCoords`, `reportedIp`, `expectedLocationId`, `expectedLocationName`, `detectedLocationId`, `detectedLocationName`, `distanceKm`, `status`, `alertSent`, `observaciones`, `reportedAt` y campos de resolución):
@@ -141,6 +146,9 @@ Campos actualmente extraídos y evaluados por [`TelemetryController.ts`](file://
 | **Fase 5.6** | 12/Nov/2026 | Detección Activa de Sabotaje (Anti-Tampering): Detección proactiva de revocación de permisos (`ACCESS_FINE_LOCATION`) o apagado de GPS, emitiendo latido de emergencia con `tamperingAlert` y últimas coordenadas registradas sin fallar silenciosamente. | ✅ Implementado y Verificado |
 | **Fase 5.7** | 17/Nov/2026 | Auditoría de Seguridad Integral & Hardening Fase 1: Comparación en tiempo constante (`MessageDigest.isEqual`), confinamiento de CA de usuario a `<debug-overrides>` en `network_security_config.xml`, y fail-safe de `SESSION_SECRET` en backend (`fa4bef8`). | ✅ Implementado y Verificado |
 | **Fase 5.8** | 20–30/Nov/2026 | Evolución Backend/Web en `cross_Inventory`: hashing `scrypt` en `admin_password`, `adminAuthRateLimiter` (`429` tras 5 intentos/15m), regla `TipoActivo.admiteTelemetria`, migración `1783500000000` + `PATCH /controversies/:id/resolve` + auto-normalización `CONFORME` (`AUTO_NORMALIZADA`), `GET /api/health` y certificación QA/E2E (`QA-TEL-01..04`, `QA-SEC-06`, suites `13` y `16`). | ✅ Implementado y Certificado |
+| **Fase 5.9** | 01/Dic/2026 | Manejo explícito de HTTP `429 Too Many Requests` en `inventory-telemetry-agent`: `AdminAuthResult.RateLimited`, extracción de `Retry-After` / `retryAfterSeconds` en `HttpTelemetryGateway`, bloqueo remoto sin fallback local en `ValidateAdminPinUseCase` y notificación clara en `MainActivity` con pruebas unitarias. | ✅ Implementado y Verificado |
+| **Fase 5.10** | 01/Dic/2026 | Preparación de Build `release` (`svcoinv`): aislamiento de `network_security_config.xml` (`debug` vs `main`), `BuildConfig` con `https://inventario.flotalamacarena.com` + `REQUIRE_HTTPS=true`, soporte `secrets.properties`/`release-key.properties`, R8 (`app-release-unsigned.apk`, 3.6 MB) y corrección en `inventory-node/RoleMiddleware.ts` (`DEVICE_TELEMETRY_API_KEY \|\| TELEMETRY_API_KEY`). | ✅ Preparado (falta firma `.jks` y clave `svcoinv`) |
+| **Fase 5.11** | 09/Dic/2026 | Telemetría de diagnóstico de hardware y red (E2E): `AndroidDeviceHealthProvider` en móvil + migración `1783600000000-AddTelemetryDeviceDiagnostics.ts` y sanitización en `inventory-node` + badges visuales en `inventory-angular` (`precisionMetros`, `gpsProveedor`, `bateriaNivel`, `bateriaCargando`, `redTipo`, `isMock`). | ✅ Implementado y Verificado |
 
 ---
 
@@ -162,10 +170,10 @@ Campos actualmente extraídos y evaluados por [`TelemetryController.ts`](file://
 
 Cuando abras el workspace `/home/tecnologia17/desarrollo/inventory-telemetry-agent`, los focos prioritarios recomendados son:
 
-1. **Manejo explícito de HTTP `429 Too Many Requests` (`adminAuthRateLimiter`)**: verificar que el diálogo de acceso TI en Android informe claramente al técnico cuando el backend bloquee por 15 minutos tras 5 intentos fallidos (sin hacer *fallback* silencioso que burle el bloqueo si hubo conectividad).
-2. **Preparación de Build `release` para Producción (`svcoinv`)**:
-   - Confirmar que la compilación **release** use `https://inventario.flotalamacarena.com` (sin `cleartextTraffic` hacia producción y con `<debug-overrides>` aislado únicamente a `debug`).
-   - Verificar sincronización de la clave `X-Device-Api-Key` (`DEVICE_TELEMETRY_API_KEY`) que se defina en `svcoinv`.
-3. **Evaluar telemetría de dispositivo adicional (opcional)**: decidir si en una próxima fase `inventory-node` debe persistir nivel de batería, `precisionMetros` y tipo de red que ya recopila el agente móvil.
+1. ~~**Manejo explícito de HTTP `429 Too Many Requests` (`adminAuthRateLimiter`)**~~ ✅ *(Completado en Fase 5.9 — 01/Dic/2026)*: `HttpTelemetryGateway` extrae `Retry-After`/`retryAfterSeconds`, `ValidateAdminPinUseCase` respeta el bloqueo remoto sin hacer *fallback* silencioso al hash local y `MainActivity` informa los minutos/segundos de espera al técnico.
+2. **Preparación de Build `release` para Producción (`svcoinv`)** — *(Código listo en Fase 5.10 — 01/Dic/2026; pendiente firma `.jks` y clave final de `svcoinv`)*:
+   - ✅ **Completado en código**: `release` usa `https://inventario.flotalamacarena.com`, valida `https://` obligatorio, aísla `cleartextTraffic` y `<debug-overrides>` en `src/debug`, genera `app-release-unsigned.apk` (3.6 MB con R8), y se corrigió `RoleMiddleware.ts` en `inventory-node` para leer `DEVICE_TELEMETRY_API_KEY` (antes solo leía `TELEMETRY_API_KEY`).
+   - ⏳ **Pendiente operativo**: definir `release-key.properties` (keystore `.jks`) y `secrets.properties` con la clave `DEVICE_TELEMETRY_API_KEY` real de `svcoinv` para generar el `app-release.apk` firmado.
+3. ~~**Evaluar telemetría de dispositivo adicional (opcional)**~~ ✅ *(Completado en Fase 5.11 — 09/Dic/2026)*: `inventory-telemetry-agent` captura y transmite `precisionMetros`, `gpsProveedor`, `bateriaNivel`, `bateriaCargando`, `redTipo` e `isMock`; `inventory-node` los valida y persiste (`1783600000000-AddTelemetryDeviceDiagnostics.ts`, requiere `pnpm run migration:run`) y `inventory-angular` los muestra en la ficha del activo y la bandeja de controversias.
 4. **Regresión física en POS / Android 11–17**: probar latido `CONFORME` post-controversia para verificar la auto-normalización (`AUTO_NORMALIZADA`) de extremo a extremo.
 
