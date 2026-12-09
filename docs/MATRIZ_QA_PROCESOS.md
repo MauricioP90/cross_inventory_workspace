@@ -34,7 +34,7 @@
 | **QA-SEC-03** | Bloqueo RBAC dinámico (`requirePermission`) y Swagger `/api/docs` 1-clic (`ticket` single-use + cookie `HttpOnly` HMAC + solo lectura en prod) | 🔴 Alta | `super_admin` vs otros | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-03`) | ✅ Certificado |
 | **QA-SEC-04** | Hashing `scrypt` + patrón *Write-Only* en clave maestra de telemetría | 🔴 Alta | `super_admin`, Agente M2M | ✅ `test_security_suite.ts` | ➖ N/A | ✅ Certificado |
 | **QA-SEC-05** | Carga segura de archivos: máx. 10 MB, lista blanca, *Magic Bytes* y anti-Path Traversal | 🔴 Alta | Operativos | ✅ `test_security_suite.ts` | ✅ `09` + `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-05`) | ✅ Certificado |
-| **QA-SEC-06** | Rate Limiting (auth telemetría `5/15m`, enrolamiento M2M `20/15m` tras NAT y Magic Links configurable) | 🟡 Media | Público / M2M | ➖ N/A | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-06`) | ✅ Certificado |
+| **QA-SEC-06** | Rate Limiting (auth telemetría `5/15m` solo fallos acumulados `skipSuccessfulRequests`, enrolamiento M2M `20/15m` tras NAT y Magic Links configurable) | 🟡 Media | Público / M2M | ✅ `test_security_suite.ts` | ✅ `16_seguridad_rbac_multiroles_y_limites.spec.ts` (`QA-SEC-06`) | ✅ Certificado |
 | **QA-SEC-07** | Matriz Dinámica de 6 Roles y Permisos (`/catalogs` ➔ Roles y Permisos, `PUT /api/role-permissions/:role`, inmutabilidad `super_admin`) | 🔴 Alta | `super_admin` | ✅ `test_security_suite.ts` | ✅ `15_rbac_matriz_maker_checker_y_movimientos_ux.spec.ts` (`RBAC-MAT-01`) | ✅ Certificado |
 
 ---
