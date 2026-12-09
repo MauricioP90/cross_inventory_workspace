@@ -15,7 +15,7 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 * **Base de Datos (PostgreSQL)**:
   * **38 migraciones en código fuente** aplicables en limpio (incluyendo `CreateRolePermissionsTable1783400000000` y `AddTelemetryResolutionFields1783500000000`).
 * **Proyectos Locales y QA Automatizado**:
-  * **Backend (`inventory-node`)**: Compilación `pnpm run build` (**0** errores) y suite `pnpm run test:security` (**66/66** pruebas exitosas).
+  * **Backend (`inventory-node`)**: Compilación `pnpm run build` (**0** errores) y suite `pnpm run test:security` (**72/72** pruebas exitosas).
   * **Frontend (`inventory-angular`)**: Verificación estricta de tipos (`npx tsc -p tsconfig.app.json --noEmit`) y compilación (`npm run build`) exitosas con **0** errores.
   * **E2E (`inventory-e2e`)**: Suite Playwright ampliada a **16 archivos / 59 pruebas** (corrida previa de **55/55** + nuevas **4/4** de seguridad multi-rol/Swagger/archivos/rate-limit + regresión **12/12** en RBAC/9 módulos tras blindaje de guards).
 
@@ -41,7 +41,8 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
   - Endurecimiento de logs (`LogSanitizer.ts`): `dotenv.config({ quiet: true })`, redacción de tokens de *Magic Link* (`maskTokenInUrl`) y teléfonos (`maskPhone`) en `WasapiNotificationService.ts`, restricción de `email_preview_latest.html` solo fuera de producción y silenciamiento de banners de arquitectura en `NODE_ENV=production`.
   - Corrección de rutas de migraciones por runtime en `data-source.ts` (`__filename.endsWith(".js")`) para soportar `pnpm start` sin error ESM de `MigrationInterface` en Node 24; depuración de `616` activos `99xx-*`, `177` SIMs, `569` movimientos, `20` sedes y `14` responsables sintéticos de pruebas E2E conservando intactos los `16` activos reales `1528-*`, aislando el script `db:clean-e2e` (`scripts/cleanup-e2e-data.mjs`) exclusivamente en `inventory-e2e` (fuera de `inventory-node` por seguridad en producción, con candado a host/puerto local `5433`, modo seguro `--dry-run` por defecto y regla obligatoria de validación previa del usuario antes de `--confirm`).
   - **Tipado Estricto en Entidades y Modelos (`02/Dic/2026`)**: Eliminados los últimos campos `any` de entidades/modelos de dominio en `Movement.ts` (`originLocation`, `destinationLocation`, `responsible`, `receiver`, `activos`, `simCards`), `activo.model.ts` (`simCards`, `simCard`) y `responsable.model.ts` (`role`, `locations`, unificando `Location`); actualizado `test_security_suite.ts` para instanciar `SIMCard` real y documentada la regla *"Cero `any` en entidades y modelos"* en `ARQUITECTURA_Y_LINEAMIENTOS.md`.
-* **Validación Final**: `test:security` (**66/66**), build Angular (`0` errores) y Playwright E2E (**55/55** corrida previa + **4/4** `spec 16` + **12/12** regresión `15` y auditoría global).
+  - **Compactación de Latidos `CONFORME` (ADR-009) y Sincronización Telemetría (`09/Dic/2026`)**: Implementado `refreshConformingSnapshot()` en `IActivoTelemetryRepository` / `TypeORMActivoTelemetryRepository` (con `ormRepo.update(...)` explícito sobre `reportedAt`) y consulta única en `RegisterDeviceHeartbeat.ts` para compactar latidos `CONFORME` consecutivos en misma sede manteniendo `INSERT` en transiciones, cambios de sede o sabotaje; cubierto en Bloque 14 de `test_security_suite.ts` (**72/72**) y normalizado completamente `AGENTE_TELEMETRIA_MOVIL.md` (procedimiento de `TelemetryController.ts`, ciclo de controversias y acuerdos entre ambos repositorios).
+* **Validación Final**: `test:security` (**72/72**), build Angular (`0` errores) y Playwright E2E (**55/55** corrida previa + **4/4** `spec 16` + **12/12** regresión `15` y auditoría global).
 
 ---
 
