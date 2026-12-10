@@ -179,6 +179,7 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
 | **Fase 5.13** | 09/Dic/2026 | Normalización cruzada ADR-009: unificación de intervalo `60` min (`15..480`) en agente móvil (`55cabaa`) + compactación `refreshConformingSnapshot()` en `inventory-node` (`4bc7c58`, `test:security` 72/72). | ✅ Implementado y Certificado |
 | **Fase 5.14** | 09/Dic/2026 | Reforma White-Label Multi-Marca (`flm` vs `generic`) & Pulido UI/UX: tokens semánticos en `src/main`, `productFlavors` en Gradle (`flm` `3.6 MB` con Adaptive Icon centrado `#1A3254`; `generic` `3.4 MB` sin marca FLM), botón `➔ INGRESAR` balanceado y toggle de contraseña (`25/25` tests por flavor). | ✅ Implementado y Verificado |
 | **Fase 5.15** | 09/Dic/2026 | Implementación completa **Tokens Individuales (`dtv1.`) + Tickets Efímeros de Enrolamiento (ADR-010)** entre Android (`EnrollWithTicketUseCase`, `dialog_admin_config.xml`, `30/30` tests), Backend (`CreateTelemetryDeviceAuthTables1783700000000`, `telemetry:enroll`, anti-suplantación `403`, `deviceEnrollRateLimiter` 20/15m) y Web (`TelemetryFleetTableComponent`, `TelemetryEnrollModalComponent`, historial 5 filas + CSV en `/products`, `86/86` suite seguridad). | ✅ Implementado (Móvil + Backend + Web) |
+| **Fase 5.17** | 10/Dic/2026 | **Desvinculación Sincronizada desde Móvil (ADR-011)**: Android (`UnenrollDeviceUseCase.kt`) envía `DISPOSITIVO_DESVINCULADO` + `POST /api/telemetry/devices/unenroll`; Backend (`inventory-node`) implementa endpoint `deviceOrKeycloakAuth` revocando token `dtv1.` (`REVOKED` / `device:<placa>`) y etiqueta `DISPOSITIVO DESVINCULADO MANUALMENTE` (`91/91` unitarias + `TEL-08` lista). | ✅ Implementado en Móvil y Backend |
 
 ---
 
@@ -263,20 +264,22 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
    * `token_hash` (`varchar(128)` — SHA-256 hex del `<secret>`)
    * `token_prefix` (`varchar(24)` — ej. `dtv1.9f3a12bc`, seguro para mostrar en UI web y móvil)
    * `device_fingerprint` (`varchar(160)` nullable — enviado por Android, ej. `"Xiaomi M2006C3MG (Android 10)"`)
-   * `status` (`varchar(20)` — `'ACTIVO'` | `'REVOCADO'`)
-   * `issued_by` (`varchar(150)`)
-   * `issued_at` (`timestamp` DEFAULT `now()`)
-   * `last_used_at` (`timestamp` nullable)
-   * `revoked_at` (`timestamp` nullable)
-   * `revoked_reason` (`varchar(200)` nullable)
+   * `status` (`varchar(20)` — `'ACTIVE'` | `'REVOKED'` | `'EXPIRED'`)
+   * `issued_by` (`varchar(120)`)
+   * `issued_at` (`timestamptz` DEFAULT `now()`)
+   * `last_used_at` (`timestamptz` nullable)
+   * `revoked_at` (`timestamptz` nullable)
+   * `revoked_by` (`varchar(120)` nullable)
+   * `revoke_reason` (`varchar(255)` nullable)
 2. **`telemetry_enrollment_tickets`**:
    * `id` (`uuid` PK)
    * `activo_id` (`uuid` FK ➔ `activos.id` ON DELETE CASCADE)
-   * `placa` (`varchar(60)`)
+   * `placa` (`varchar(64)`)
    * `code_hash` (`varchar(128)` — SHA-256 hex del código normalizado en mayúsculas sin espacios)
-   * `code_hint` (`varchar(24)` — opcional para auditoría, ej. `ENR-****-92PX`)
-   * `expires_at` (`timestamp` — **TTL recomendado: 10 minutos**)
-   * `consumed_at` (`timestamp` nullable — garantiza **uso único estricto**)
+   * `code_prefix` (`varchar(24)` — prefijo para auditoría, ej. `ENR-8F3K`)
+   * `expires_at` (`timestamptz` — **TTL 10 minutos**)
+   * `used_at` (`timestamptz` nullable — garantiza **uso único estricto**)
+   * `used_by_fingerprint` (`varchar(160)` nullable)
    * `created_by` (`varchar(150)`)
    * `created_at` (`timestamp` DEFAULT `now()`)
 
@@ -290,8 +293,8 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 * **Blindaje anti-suplantación en `TelemetryController.registerHeartbeat()`**:
   * Si existe `req.authenticatedDevice`, verificar estrictamente que `req.body.placa.trim().toUpperCase() === req.authenticatedDevice.placa`. Si no coincide, rechazar con **`403 Forbidden`** (`"Token no autorizado para reportar la placa solicitada."`).
 
-#### Endpoints Requeridos:
-1. **`POST /api/telemetry/devices/:activoId/enrollment-ticket`** *(RBAC Web: `requirePermission('catalogs:access')` o rol autorizado)*
+#### Endpoints Requeridos (Implementados en `TelemetryDeviceController.ts`):
+1. **`POST /api/telemetry/devices/:activoId/enrollment-ticket`** *(RBAC Web: `requirePermission('telemetry:enroll')`, por defecto `super_admin`, `admin`, `tecnico`)*
    * Verifica que el activo exista y su `TipoActivo` admita telemetría (`admiteTelemetria` o `admiteSoftware`).
    * Invalida tickets no consumidos previos del mismo `activoId` (opcional/recomendado) y crea uno nuevo con código aleatorio legible (ej. `ENR-XXXX-XXXX`, donde `X` es alfanumérico sin caracteres confusos) y `expires_at = NOW() + 10 min`.
    * **Respuesta `201 Created`**:
@@ -304,7 +307,7 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
        "qrPayload": "{\"v\":1,\"serverUrl\":\"https://inventario.flotalamacarena.com\",\"placa\":\"1528-003000\",\"enrollmentCode\":\"ENR-8F3K-92PX\"}"
      }
      ```
-2. **`POST /api/telemetry/devices/enroll`** *(Público controlado con `adminAuthRateLimiter`, SIN `deviceOrKeycloakAuth`)*
+2. **`POST /api/telemetry/devices/enroll`** *(Público controlado con `deviceEnrollRateLimiter` 20/15m configurable, SIN `deviceOrKeycloakAuth`)*
    * **Request enviado por la app Android (`HttpTelemetryGateway.redeemEnrollmentTicket`)**:
      ```json
      {
@@ -344,5 +347,32 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 3. Ticket expirado (`expires_at < now`) es rechazado.
 4. Token `dtv1.` autenticado para placa `A` es rechazado con `403` si intenta enviar heartbeat para placa `B` (anti-suplantación).
 5. Token revocado es rechazado con `401 Unauthorized`.
+
+---
+
+## 🔔 11. Requerimiento Conjunto `ADR-011`: Desvinculación Sincronizada y Notificación desde el Móvil (`POST /api/telemetry/devices/unenroll`) — ✅ IMPLEMENTADO
+
+> [!NOTE]
+> **Estado (`10/Dic/2026`)**: Implementado en `inventory-node` (`TelemetryRoutes.ts`, `TelemetryDeviceController.ts#unenrollDevice`, `RegisterDeviceHeartbeat.ts` y Bloque 17 de `test_security_suite.ts` con **91/91** pruebas unitarias pasando). Android (`UnenrollDeviceUseCase.kt`, Fase 5.17) ya dispara el flujo completo.
+
+### Flujo Ya Implementado en el Agente Móvil (**Fase 5.17**)
+Antes de limpiar su configuración local (`configRepo.clearConfig()`), `UnenrollDeviceUseCase.kt` ejecuta dos acciones en orden usando todavía su token `dtv1.` vigente:
+1. **Latido de Auditoría y Notificación**: envía `POST /api/telemetry/heartbeat` con `tamperingAlert: "DISPOSITIVO_DESVINCULADO"`, coordenadas actuales/cacheadas, IP y estado de batería/red. *(Esto ya registra el evento en `activo_telemetry_logs` y dispara la notificación de Correo/WhatsApp vía `SendUnauthorizedLocationAlertHandler`)*.
+2. **Revocación Remota del Token**: invoca **`POST /api/telemetry/devices/unenroll`** con header `X-Device-Api-Key: dtv1.<id>.<secret>` y body:
+   ```json
+   {
+     "reason": "DESVINCULADO_DESDE_MOVIL"
+   }
+   ```
+3. *(Sincronización inversa)*: si en sentido contrario el token fue revocado desde la web (`status = 'REVOKED'`) y un latido recibe `HTTP 401`, `SendHeartbeatUseCase.kt` limpia automáticamente el enrolamiento local para que la pantalla móvil muestre **`PENDIENTE DE VINCULACIÓN`**.
+
+### Implementado en `inventory-node`
+1. **Endpoint en `TelemetryRoutes.ts` + `TelemetryDeviceController.ts`**:
+   * `POST /api/telemetry/devices/unenroll` protegido con **`deviceOrKeycloakAuth`** (SIN exigir sesión web Keycloak).
+   * Verifica `req.authenticatedDevice?.tokenId` (si llega sin token individual `dtv1.`, responde `400`) y revoca ese token en `telemetry_device_tokens`: `status = 'REVOKED'`, `revoked_at = NOW()`, `revoked_by = 'device:<placa>'`, `revoke_reason = req.body?.reason || 'DESVINCULADO_DESDE_MOVIL'`.
+   * Responde **`200 OK`** con `{ "message": "Dispositivo desvinculado y token revocado.", "placa": "...", "tokenPrefix": "dtv1..." }`.
+2. **Etiqueta amigable en `RegisterDeviceHeartbeat.ts`**:
+   * Caso explícito `DISPOSITIVO_DESVINCULADO` ➔ `motivoLabel = 'DISPOSITIVO DESVINCULADO MANUALMENTE'`.
+
 
 

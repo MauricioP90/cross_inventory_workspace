@@ -100,6 +100,7 @@
 | **QA-TEL-05** | Enrolamiento QR/código único (`ENR-...`, TTL 10m), tokens M2M individuales `dtv1.`, anti-suplantación `403`, revocación `401`, RBAC `telemetry:enroll` y tabla centralizada de flota | 🔴 Alta | `super_admin`, `admin`, `tecnico` | ✅ `test_security_suite.ts` | ✅ `13` (`TEL-07`) + `16` (`RBAC-TEL-01`) | ✅ Certificado |
 | **QA-TEL-06** | Historial compacto de telemetría por activo (vista ~5 filas con scroll hasta 200 registros) y exportación auditada CSV UTF-8 en `/products` | 🟡 Media | Todos con `/products` | ➖ N/A | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-06`) | ✅ Certificado |
 | **QA-TEL-07** | Compactación de latidos `CONFORME` consecutivos (ADR-009) y render visual de controversia `RESUELTA`/`DESCARTADA` en `/products` | 🟡 Media | Agente M2M / Todos | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-06`) | ✅ Certificado |
+| **QA-TEL-08** | Desvinculación sincronizada desde el móvil (ADR-011: `DISPOSITIVO_DESVINCULADO` + `POST /api/telemetry/devices/unenroll` revocando token `dtv1.`) | 🔴 Alta | Agente M2M / `super_admin` | ✅ `test_security_suite.ts` | ✅ `13_telemetria_gps_y_antisabotaje.spec.ts` (`TEL-08`) | ✅ Certificado |
 
 ---
 
