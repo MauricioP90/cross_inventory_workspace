@@ -249,7 +249,7 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 ## 🔐 10. Implementación Conjunta para `cross_Inventory`: Tokens Individuales por Dispositivo (`dtv1`) + Enrolamiento por Ticket Único (ADR-010) — ✅ COMPLETADO
 
 > [!NOTE]
-> **Estado (`09/Dic/2026`)**: Contrato implementado integralmente en Android (`inventory-telemetry-agent`, **Fase 5.15**, `30/30`), Backend (`inventory-node`, migración `1783700000000`, `TelemetryDeviceController.ts`, permiso granular `telemetry:enroll` habilitado por defecto en `super_admin`, `admin` y `tecnico`) y Portal Web (`inventory-angular`: tabla centralizada **Monitoreo y enrolamiento rápido** en `/catalogs` ➔ Telemetría, modal QR reusable con código `ENR-XXXX-XXXX` + temporizador 10:00, e historial compacto de 5 filas con descarga CSV en `/products`). Mientras existan equipos legados sin migrar, `deviceOrKeycloakAuth` mantiene respaldo temporal con `DEVICE_TELEMETRY_API_KEY` salvo `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=false`.
+> **Estado (`09/Dic/2026`)**: Contrato implementado integralmente en Android (`inventory-telemetry-agent`, **Fase 5.15**, `30/30`), Backend (`inventory-node`, migración `1783700000000`, `TelemetryDeviceController.ts`, permiso granular `telemetry:enroll` habilitado por defecto en `super_admin`, `admin` y `tecnico`) y Portal Web (`inventory-angular`: tabla centralizada **Monitoreo y enrolamiento rápido** en `/catalogs` ➔ Telemetría, modal QR reusable con código `ENR-XXXX-XXXX` + temporizador 10:00, e historial compacto de 5 filas con descarga CSV en `/products`). `deviceOrKeycloakAuth` opera en modo estricto **Fail-Closed** aceptando únicamente tokens individuales `dtv1.` o Bearer JWT (el respaldo legado `DEVICE_TELEMETRY_API_KEY` queda desactivado por defecto salvo `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=true`).
 
 ### 1. Objetivo de Seguridad
 1. Ningún `.apk` distribuido debe llevar secretos globales embebidos en `secrets.properties` (`DEVICE_TELEMETRY_API_KEY=""`).
@@ -289,7 +289,7 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 `dtv1.<tokenId_sin_guiones_o_uuid>.<secreto_aleatorio_hex_48>`
 * Al recibir `X-Device-Api-Key`:
   * Si empieza por **`dtv1.`**: separar en 3 partes `[ 'dtv1', tokenId, secret ]`, buscar por `tokenId` (PK O(1)), validar `status === 'ACTIVO'`, calcular `sha256(secret)` y comparar con `token_hash` usando **`crypto.timingSafeEqual()`**. Actualizar `last_used_at` y adjuntar al request `(req as any).authenticatedDevice = { tokenId, activoId, placa, tokenPrefix }`.
-  * Si NO empieza por `dtv1.`: mantener temporalmente compatibilidad con `process.env.DEVICE_TELEMETRY_API_KEY` (desactivable a futuro con `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=false` en `.env`).
+  * Si NO empieza por `dtv1.`: rechazado por defecto (**Fail-Closed `401`**); solo admite respaldo con `DEVICE_TELEMETRY_API_KEY` si se configura explícitamente `ALLOW_LEGACY_SHARED_TELEMETRY_KEY=true`.
 * **Blindaje anti-suplantación en `TelemetryController.registerHeartbeat()`**:
   * Si existe `req.authenticatedDevice`, verificar estrictamente que `req.body.placa.trim().toUpperCase() === req.authenticatedDevice.placa`. Si no coincide, rechazar con **`403 Forbidden`** (`"Token no autorizado para reportar la placa solicitada."`).
 
