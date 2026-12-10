@@ -179,7 +179,8 @@ Cada petición HTTP entra por [`TelemetryRoutes.ts`](file:///home/tecnologia17/d
 | **Fase 5.13** | 09/Dic/2026 | Normalización cruzada ADR-009: unificación de intervalo `60` min (`15..480`) en agente móvil (`55cabaa`) + compactación `refreshConformingSnapshot()` en `inventory-node` (`4bc7c58`, `test:security` 72/72). | ✅ Implementado y Certificado |
 | **Fase 5.14** | 09/Dic/2026 | Reforma White-Label Multi-Marca (`flm` vs `generic`) & Pulido UI/UX: tokens semánticos en `src/main`, `productFlavors` en Gradle (`flm` `3.6 MB` con Adaptive Icon centrado `#1A3254`; `generic` `3.4 MB` sin marca FLM), botón `➔ INGRESAR` balanceado y toggle de contraseña (`25/25` tests por flavor). | ✅ Implementado y Verificado |
 | **Fase 5.15** | 09/Dic/2026 | Implementación completa **Tokens Individuales (`dtv1.`) + Tickets Efímeros de Enrolamiento (ADR-010)** entre Android (`EnrollWithTicketUseCase`, `dialog_admin_config.xml`, `30/30` tests), Backend (`CreateTelemetryDeviceAuthTables1783700000000`, `telemetry:enroll`, anti-suplantación `403`, `deviceEnrollRateLimiter` 20/15m) y Web (`TelemetryFleetTableComponent`, `TelemetryEnrollModalComponent`, historial 5 filas + CSV en `/products`, `86/86` suite seguridad). | ✅ Implementado (Móvil + Backend + Web) |
-| **Fase 5.17** | 10/Dic/2026 | **Desvinculación Sincronizada desde Móvil (ADR-011)**: Android (`UnenrollDeviceUseCase.kt`) envía `DISPOSITIVO_DESVINCULADO` + `POST /api/telemetry/devices/unenroll`; Backend (`inventory-node`) implementa endpoint `deviceOrKeycloakAuth` revocando token `dtv1.` (`REVOKED` / `device:<placa>`) y etiqueta `DISPOSITIVO DESVINCULADO MANUALMENTE` (`91/91` unitarias + `TEL-08` lista). | ✅ Implementado en Móvil y Backend |
+| **Fase 5.17** | 10/Dic/2026 | **Desvinculación Sincronizada desde Móvil (ADR-011)**: Android (`UnenrollDeviceUseCase.kt`) envía `DISPOSITIVO_DESVINCULADO` + `POST /api/telemetry/devices/unenroll`; Backend (`inventory-node`) implementa endpoint `deviceOrKeycloakAuth` revocando token `dtv1.` (`REVOKED` / `device:<placa>`) y etiqueta `DISPOSITIVO DESVINCULADO MANUALMENTE` (`91/91` unitarias + `TEL-08` certificada `6/6`). | ✅ Implementado y Certificado |
+| **Fase 5.18–5.19** | 10/Dic/2026 | **Nivelación Corporativa Móvil + Cierre Fail-Closed Backend/Web**: En Android (`40/40` tests), refactor `< 600` líneas, `DEFAULT_API_KEY = ""`, `SecureConfigRepository` en Keystore, anti-SSRF, JSON tipado y Autoridad Única Online. En `cross_Inventory`, `ALLOW_LEGACY_SHARED_TELEMETRY_KEY` cerrado por defecto (**Fail-Closed** `92/92`), pureza hexagonal (`IPasswordHasher`), `@swagger` completo, `SwaggerSessionService`, modularización `telemetria-tab` y vista QR simplificada. | ✅ Implementado y Verificado |
 
 ---
 
@@ -338,7 +339,7 @@ Esta tabla consolida discrepancias detectadas durante la auditoría cruzada del 
 ### 4. Requerimientos UI en `inventory-angular`
 1. En la **Ficha del Activo** (para equipos con `admiteTelemetria`) y/o en **`telemetria-tab`**:
    * Botón **"🔐 Enrolar / Rotar Dispositivo"** que llame a `POST /api/telemetry/devices/:activoId/enrollment-ticket` y abra un modal mostrando:
-     * **Código QR** (usando `qrPayload`, con librería liviana o SVG/Canvas) + botón **"Copiar JSON QR"** (para pegar directo en el campo del diálogo móvil si se prueba por `scrcpy`/teclado).
+     * **Código QR** (usando `qrPayload`, con librería `qrcode`, sin exponer botón de copiar payload JSON crudo).
      * **Código corto en grande** (`ENR-8F3K-92PX`) + botón copiar + contador regresivo de vigencia (`10:00`).
    * Badge del **token activo del dispositivo** (`dtv1.9f3a...`, `Último uso`, `Dispositivo`) con botón rojo **"Revocar Token"** con confirmación.
 
