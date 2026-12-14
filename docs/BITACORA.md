@@ -10,7 +10,7 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 ## 📡 1. Estado Actual de la Infraestructura
 * **Base de Datos, Autenticación & Storage S3 (Docker)**:
   * Contenedor `inventario-postgres` (PostgreSQL en el puerto `5433` local) -> **Activo**.
-  * Contenedor `keycloak` (Keycloak en el puerto `8180` local con tema `flota-macarena`) -> **Activo**.
+  * Contenedor `keycloak` (Keycloak `26.4.1` en el puerto `8180` local con tema `flota-macarena` migrado a `keycloak.v2`) -> **Activo**.
   * Contenedor `minio` (MinIO S3 en el puerto `9000` API / `9001` Consola Web, bucket `inventario-docs`) -> **Activo**.
 * **Base de Datos (PostgreSQL)**:
   * **40 migraciones en código fuente** aplicables en limpio (incluyendo `AddTelemetryDeviceDiagnostics1783600000000` y `CreateTelemetryDeviceAuthTables1783700000000`).
@@ -22,6 +22,23 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 ---
 
 ## 🕒 2. Historial de Cambios Recientes
+
+### H. Alistamiento Keycloak Corporativo (`26.4.1`) y Migración de Tema `flota-macarena` a `keycloak.v2` (14/Dic/2026) [EN PROGRESO - ESPERA DOMINIO PRODUCCIÓN]
+* **Configuración de Keycloak Corporativo (`https://keycloak.flotalamacarena.com:7443/` — versión `26.4.1`, certificado SSL válido)**:
+  - Creados en consola web el Realm `Inventory-realm`, el cliente público OIDC `inventory-backend` (preparado para `https://inventario.flotalamacarena.com`), los 6 roles de Realm (`super_admin`, `admin`, `coordinador`, `tecnico`, `auxiliar_inventario`, `consultor`) y usuario inicial `super_admin` con flujo de contraseña temporal (`Temporal = Activado`, al no habilitarse SMTP corporativo).
+  - Ajustada cabecera CSP `frame-ancestors 'self' https://inventario.flotalamacarena.com` bajo *Defensas de seguridad ➔ Cabeceras* (requerida para `silentCheckSsoRedirectUri` con `onLoad: 'check-sso'`) y habilitada detección de fuerza bruta en modo **Bloqueo temporal**.
+* **Alineación de URLs de Producción (`inventory-angular` e `inventory-node`)**:
+  - Actualizado `inventory-angular/src/environments/environment.prod.ts` (`b76bb13`) para usar `https://keycloak.flotalamacarena.com:7443` en producción (`:8180` solo en `localhost`/`127.0.0.1`), verificado con `tsc --noEmit` + `pnpm run build` (`0` errores).
+  - Actualizado `inventory-node/.env.example` (`5a14c22`) con `KEYCLOAK_SERVER_URL=https://keycloak.flotalamacarena.com:7443`.
+* **Nivelación Local a `26.4.1` y Migración del Tema `flota-macarena` (`b2840de` / `657dccc`)**:
+  - Actualizado [`docker-compose-keycloak.yml`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/docker-compose-keycloak.yml) de `24.0.0` a `quay.io/keycloak/keycloak:26.4.1` (migrando variables de arranque a `KC_BOOTSTRAP_ADMIN_USERNAME`/`KC_BOOTSTRAP_ADMIN_PASSWORD`, con respaldo previo de datos v24 en `/tmp/keycloak_data_v24_backup` tras incompatibilidad H2 `[28000-230]`).
+  - Migrado [`themes/flota-macarena`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/themes/flota-macarena) de `parent=keycloak` (legado deprecado) a `parent=keycloak.v2` (PatternFly 5) en [`theme.properties`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/themes/flota-macarena/login/theme.properties) (`styles=css/styles.css css/style.css`, `darkMode=false`) y [`style.css`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/themes/flota-macarena/login/resources/css/style.css) (fondo `#020617` con textura geométrica `var(--keycloak-bg-logo-url)`, tarjeta limpia sin borde superior de acento, y título de marca acotado a `body[data-page-id="login-login"]` para conservar títulos reales en *Actualizar contraseña* y alertas).
+  - Validado HTTP `200` en login/CSS/SVG/assets locales y aprobado visualmente por el usuario.
+* **Pendientes para Salida en `svcoinv`**:
+  - Asignación DNS del dominio `https://inventario.flotalamacarena.com` en `svcoinv` para configurar `.env`, Nginx SSL y arranque con `pm2`.
+  - Activar localización `es` en `Inventory-realm` y, en ventana de mantenimiento con Infraestructura (1 reinicio), desplegar [`themes/flota-macarena`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/themes/flota-macarena) en `/opt/keycloak/themes/` (o `.jar` en `/opt/keycloak/providers/`).
+
+---
 
 ### G. Matriz RBAC de 6 Roles, Rediseño UX Movimientos, Ciclo de Controversias GPS y Certificación E2E (26–27/Nov/2026) [COMPLETADA]
 * **Gobernanza RBAC Dinámica y *Maker-Checker***:
