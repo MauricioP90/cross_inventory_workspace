@@ -5,7 +5,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 > [!NOTE]
 > Documentación complementaria obligatoria en `docs/`:
 > * [ARQUITECTURA_Y_LINEAMIENTOS.md](./ARQUITECTURA_Y_LINEAMIENTOS.md) (reglas de Arquitectura Hexagonal, límite `< 600` líneas por archivo `.ts`, Angular Signals y QA).
-> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **92/92** seguridad + Playwright E2E **16 specs**).
+> * [MATRIZ_QA_PROCESOS.md](./MATRIZ_QA_PROCESOS.md) (cobertura actual **97/97** seguridad + Playwright E2E **16 specs**).
 > * [GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md](./GUIA_PRUEBAS_Y_DIAGNOSTICO_API.md) (runbook de healthcheck `/api/health`, diagnóstico de fallas HTTP y pruebas autenticadas Keycloak / cURL / Swagger).
 > * [BITACORA.md](./BITACORA.md) y [CONTROL_FALLAS.md](./CONTROL_FALLAS.md).
 
@@ -66,7 +66,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
    cd inventory-node
    cp .env.example .env
    ```
-   Ajustar para desarrollo local: `NODE_ENV=development`, `DB_HOST=127.0.0.1`, `DB_PORT=5433`, `DB_USER=admin`, `DB_PASSWORD=admin123`, `DB_NAME=inventario`, `KEYCLOAK_SERVER_URL=http://localhost:8180`, `FILE_STORAGE_ENDPOINT=http://localhost:9000`, `FILE_STORAGE_ACCESS_KEY=minioadmin`, `FILE_STORAGE_SECRET_KEY=minioadmin`, `FILE_STORAGE_PUBLIC_URL=http://localhost:9000/inventario-docs`.
+   Ajustar para desarrollo local: `NODE_ENV=development`, `DB_HOST=127.0.0.1`, `DB_PORT=5433`, `DB_USER=admin`, `DB_PASSWORD=admin123`, `DB_NAME=inventario`, `KEYCLOAK_SERVER_URL=http://localhost:8180`, `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT=http://localhost:9000`, `FILE_STORAGE_REGION=us-east-1`, `FILE_STORAGE_ACCESS_KEY=minioadmin`, `FILE_STORAGE_SECRET_KEY=minioadmin`, `FILE_STORAGE_PUBLIC_URL=http://localhost:9000/inventario-docs`, `FILE_STORAGE_FORCE_PATH_STYLE=true`. *(Si pruebas localmente contra Garage, usa `FILE_STORAGE_REGION=garage`, puerto `3900` API y `3902` `s3_web`).*
 
 5. **Ejecutar migraciones (40 migraciones en código fuente)**:
    * En **desarrollo** (`NODE_ENV=development`):
@@ -124,7 +124,7 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
 * **📍 Pendiente en `svcoinv` para puesta en marcha**:
   1. **Completar `~/desarrollo/cross_Inventory/inventory-node/.env`** con credenciales reales definitivas de infraestructura:
      * **Keycloak**: `KEYCLOAK_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `SESSION_SECRET`.
-     * **Almacenamiento S3**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_PUBLIC_URL`, `FILE_STORAGE_FORCE_PATH_STYLE` (`true` para MinIO; `false` si S3 usa virtual-hosted style).
+     * **Almacenamiento S3 (Garage / MinIO / AWS S3)**: `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT` (ej. puerto `3900` interno en Garage), `FILE_STORAGE_REGION` (`garage` para Garage; `us-east-1` por defecto en MinIO), `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET`, `FILE_STORAGE_FORCE_PATH_STYLE=true` (`true` para Garage/MinIO/SeaweedFS; `false` si S3 usa virtual-hosted style). *(No requiere `FILE_STORAGE_PUBLIC_URL` ni exponer el bucket públicamente porque la descarga autenticada pasa por `GET /api/files/view`. Para pruebas iniciales sin S3, usar temporalmente `STORAGE_PROVIDER=local` + `location /uploads/` en Nginx sin cargar soportes reales definitivos).*
      * **URLs Frontend / CORS / Correo / Wasapi / PostgreSQL**: `FRONTEND_URL` (obligatorio para *Magic Links* en WhatsApp y correo), `CORS_ORIGIN` y credenciales reales.
   2. **Frontend si cambia el host/puerto de Keycloak**: revisar `inventory-angular/src/environments/environment.prod.ts` (`keycloak.url` usa por defecto `:8180` sobre el mismo hostname; si usa URL corporativa dedicada como `https://sso...`, actualizar y correr `npm run build`).
   3. **Iniciar/reiniciar Backend con PM2 (con timestamp `--time`) y rotación nativa Linux (`logrotate`, 0 `npm`)**:
@@ -161,6 +161,32 @@ Este archivo sirve como puente de conocimiento para que cualquier nueva sesión 
   5. **Keycloak de Producción (Roles y Contraseñas)**:
      * Crear/asignar el Realm Role **`SUPER_ADMIN`** al usuario administrador principal (requerido por defecto para `/catalogs`, `🔐 Roles y Permisos` y Swagger `/api-docs`).
      * En *Realm Settings ➔ Login*, mantener *Forgot password* en **OFF** (flujo vía Mesa de Ayuda) o configurar **SMTP TLS/STARTTLS** en *Realm Settings ➔ Email*.
+
+---
+
+### 🔄 Cómo Migrar entre Proveedores S3 y Operación con Garage (MinIO ➔ Garage ➔ AWS S3)
+
+Desde el **17/Dic/2026**, la arquitectura de soportes está **100% desacoplada de la URL pública del proveedor S3**:
+* **Referencias canónicas + retrocompatibilidad:** [`S3StorageAdapter.ts`](../inventory-node/src/infrastructure/storage/S3StorageAdapter.ts) y [`LocalDiskStorageAdapter.ts`](../inventory-node/src/infrastructure/storage/LocalDiskStorageAdapter.ts) guardan únicamente la clave lógica (`<carpeta>/<uuid>.<ext>`, ej. `facturas/abc.pdf`). [`StorageKeyHelper.ts`](../inventory-node/src/infrastructure/storage/StorageKeyHelper.ts) extrae esa misma clave tanto de claves modernas como de rutas `/uploads/...` o URLs históricas completas (`http://localhost:9000/inventario-docs/...`).
+* **Bucket 100% privado (sin `s3_web` ni dominio público de archivos):** toda visualización/descarga pasa por **`GET /api/files/view?ref=...`** (autenticado con Keycloak JWT vía `SecureFileDirective` + `FileViewerService` en Angular, con cabeceras `nosniff` y `CSP: default-src 'none'`). Así mismo, [`HttpApiEmailService.ts`](../inventory-node/src/infrastructure/services/HttpApiEmailService.ts) lee adjuntos directamente desde `IFileStorageService` sin peticiones HTTP públicas.
+* **Particularidades de Garage (probado sobre `v2.6.0`):**
+  1. Requiere **`FILE_STORAGE_REGION=garage`** (o el valor exacto de `s3_region` en `garage.toml`) y **`FILE_STORAGE_FORCE_PATH_STYLE=true`**.
+  2. El SDK `@aws-sdk/client-s3` (`^3.1096.0`) usa `requestChecksumCalculation: 'WHEN_REQUIRED'` y `responseChecksumValidation: 'WHEN_REQUIRED'` para compatibilidad estricta con Garage (`v1.x` y `v2.x`).
+  3. **Consola web de Garage (`:3903/ui/` en `v2.6.0+`):** administra únicamente el clúster (nodos, layout, llaves, tokens y conteo/capacidad por bucket); **no incluye explorador individual de archivos**. Para listar objetos fuera de la aplicación web usar CLI estándar (`rclone ls` o `mc ls --recursive`).
+
+#### Procedimiento estándar de migración o restauración de backup entre S3
+1. **Provisionar bucket destino y credenciales:** crear el bucket en el nuevo S3 (en Garage, asignar permisos `RWO` a la llave y verificar `s3_region`); **no es necesario** habilitar `[s3_web]` público.
+2. **Sincronizar objetos físicos manteniendo las carpetas (`facturas/`, `actas/`, `soportes/`, `evidencias/`, `mantenimientos/`):**
+   ```bash
+   # Opción recomendada entre cualquier par de proveedores S3:
+   rclone sync origen_s3:inventario-docs destino_s3:inventario-docs --progress
+   # Alternativa con MinIO Client (válida también hacia Garage):
+   mc mirror origen/inventario-docs destino/inventario-docs
+   ```
+3. **Actualizar `.env` en `svcoinv` y reiniciar backend (**cero `UPDATE` en PostgreSQL**):**
+   * Ajustar `STORAGE_PROVIDER=s3`, `FILE_STORAGE_ENDPOINT`, `FILE_STORAGE_REGION`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`, `FILE_STORAGE_BUCKET` y `FILE_STORAGE_FORCE_PATH_STYLE=true`.
+   * Reiniciar con `pm2 restart inventory-backend --update-env`.
+4. **Validación post-cambio:** abrir en el portal un registro histórico antiguo (incluso si en BD conservaba una URL completa anterior), subir un archivo nuevo, reemplazarlo/eliminarlo y verificar un correo con adjunto. *(Nota: si el almacenamiento anterior era `STORAGE_PROVIDER=local` en `uploads/`, copiar primero las carpetas locales hacia el bucket S3 con `rclone copy ./uploads destino_s3:inventario-docs`).*
 
 ---
 

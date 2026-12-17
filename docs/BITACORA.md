@@ -15,13 +15,25 @@ Este documento registra el historial de cambios, decisiones de diseño clave y e
 * **Base de Datos (PostgreSQL)**:
   * **40 migraciones en código fuente** aplicables en limpio (incluyendo `AddTelemetryDeviceDiagnostics1783600000000` y `CreateTelemetryDeviceAuthTables1783700000000`).
 * **Proyectos Locales y QA Automatizado**:
-  * **Backend (`inventory-node`)**: Compilación `pnpm run build` (**0** errores) y suite `pnpm run test:security` (**92/92** pruebas exitosas).
+  * **Backend (`inventory-node`)**: Compilación `pnpm run build` (**0** errores) y suite `pnpm run test:security` (**97/97** pruebas exitosas).
   * **Frontend (`inventory-angular`)**: Verificación estricta de tipos (`npx tsc -p tsconfig.app.json --noEmit`) y compilación (`npm run build`) exitosas con **0** errores.
   * **E2E (`inventory-e2e`)**: Suite Playwright ampliada a **16 archivos / 59 pruebas** (corrida previa de **55/55** + nuevas **4/4** de seguridad multi-rol/Swagger/archivos/rate-limit + regresión **12/12** en RBAC/9 módulos tras blindaje de guards).
 
 ---
 
 ## 🕒 2. Historial de Cambios Recientes
+
+### I. Compatibilidad Garage S3 (`v2.6.0`), Acceso Autenticado de Soportes y Desacoplamiento Total de URLs (17/Dic/2026) [COMPLETADA]
+* **Pruebas de Compatibilidad con Garage (`v2.6.0` en Docker local `:3900`/`:3902`/`:3903`) y Migración Real MinIO ➔ Garage**:
+  - Verificada la obligatoriedad de `FILE_STORAGE_REGION=garage` (`AuthorizationHeaderMalformed` con `us-east-1` por defecto) y endurecido [`S3StorageAdapter.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/S3StorageAdapter.ts) con `requestChecksumCalculation: 'WHEN_REQUIRED'`, `responseChecksumValidation: 'WHEN_REQUIRED'` y normalización de barras finales.
+  - Migrados `468` objetos (`60.9 MiB`) desde `minio` hacia `garage-test` vía `mc mirror` (`minio/mc:latest`), comprobando operación completa con `minio` apagado y con `[s3_web]` deshabilitado (`Website access: false`, bucket privado).
+* **Arquitectura Desacoplada y Seguridad OWASP A01 (`GET /api/files/view`)**:
+  - Añadido `getFile(fileRef)` en [`IFileStorageService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/domain/services/IFileStorageService.ts), [`StorageKeyHelper.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/storage/StorageKeyHelper.ts) (helper único sin duplicación para normalizar claves canónicas `<carpeta>/<uuid>.<ext>`, `/uploads/...` y URLs S3 históricas bloqueando *Path Traversal*) y `GET /api/files/view` en [`FileController.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/controllers/FileController.ts) / [`FileRoutes.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/http/routes/FileRoutes.ts) protegido por Keycloak con cabeceras `nosniff` y `Content-Security-Policy: default-src 'none'`.
+  - Actualizado [`HttpApiEmailService.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/src/infrastructure/services/HttpApiEmailService.ts) para leer adjuntos directamente vía `IFileStorageService` (eliminando dependencia de HTTP público y manteniendo control anti-SSRF).
+  - Implementados [`file-viewer.service.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/core/services/file-viewer.service.ts) y [`secure-file.directive.ts`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-angular/src/app/shared/directives/secure-file.directive.ts) (`a[appSecureFile]`) en `inventory-angular`, reemplazando los 12 componentes con enlaces directos de documentos respetando el límite `< 600` líneas por archivo.
+* **Validación y Documentación**: `inventory-node` (`tsc` + `test:security` **97/97** con Bloque 18), `inventory-angular` (`tsc --noEmit` + `ng build` **0** errores), prueba cruzada `MinIO ➔ Garage privado`, y actualización de [`GUIA_MIGRACION_ANTIGRAVITY.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/GUIA_MIGRACION_ANTIGRAVITY.md), [`MANUAL_ADMINISTRADOR.md`](file:///home/tecnologia17/desarrollo/cross_Inventory/docs/MANUAL_ADMINISTRADOR.md) y [`.env.example`](file:///home/tecnologia17/desarrollo/cross_Inventory/inventory-node/.env.example).
+
+---
 
 ### H. Alistamiento Keycloak Corporativo (`26.4.1`) y Migración de Tema `flota-macarena` a `keycloak.v2` (14/Dic/2026) [EN PROGRESO - ESPERA DOMINIO PRODUCCIÓN]
 * **Configuración de Keycloak Corporativo (`https://keycloak.flotalamacarena.com:7443/` — versión `26.4.1`, certificado SSL válido)**:

@@ -195,9 +195,10 @@ sudo logrotate -d /etc/logrotate.d/pm2-inventory
 
 > 📸 **Insertar Captura `ADM-12` (Healthcheck y PM2 status).**
 
-### Paso 6.4 — Checklist Mensual de Respaldos (Backups)
+### Paso 6.4 — Checklist Mensual de Respaldos (Backups) y Migración de S3
 - [ ] **PostgreSQL**: respaldo periódico (`pg_dump`) de la base `inventario` (contiene activos, movimientos, matriz `role_permissions` y logs de telemetría).
-- [ ] **Almacenamiento S3 / MinIO**: respaldo o replicación del bucket `inventario-docs` (soportes PDF/imágenes de actas y guías).
+- [ ] **Almacenamiento S3 (Garage / MinIO)**: respaldo o replicación continua del bucket `inventario-docs` usando `rclone sync` o `mc mirror` hacia otro bucket/servidor S3 de respaldo. *(La aplicación guarda referencias lógicas desacopladas y sirve archivos autenticados por `GET /api/files/view`, por lo que el bucket en **Garage** debe permanecer **100% privado** solo por su API S3 interna —sin exponer `s3_web`— y restaurar un backup o cambiar de proveedor S3 solo requiere sincronizar objetos y actualizar `.env` + `pm2 restart`, sin `UPDATE` en PostgreSQL).*
+  * **Nota operativa sobre Garage (`v2.6.0+`):** la consola web integrada (`:3903/ui/`) solo administra el clúster, llaves y capacidad por bucket (**no lista archivos individuales**); para auditar objetos por fuera del portal web usar `rclone ls` o `mc ls --recursive`.
 - [ ] **Keycloak**: exportación periódica del realm `Inventory-realm` (roles y usuarios).
 - [ ] **Variables `.env`**: copia cifrada fuera del repositorio Git (nunca subir `.env` reales a GitHub/GitLab).
 
